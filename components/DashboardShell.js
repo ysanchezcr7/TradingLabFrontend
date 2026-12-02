@@ -7,23 +7,35 @@ import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import List from "@mui/material/List";
 import ListItemButton from "@mui/material/ListItemButton";
+import ListSubheader from "@mui/material/ListSubheader";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { Cable, ChartColumn, LayoutDashboard, LineChart, LogOut, Menu, Moon, NotebookPen, Sun, UserRound, Users } from "lucide-react";
+import Alert from "@mui/material/Alert";
+import { Cable, ChartColumn, LayoutDashboard, LineChart, LogOut, Menu, Moon, Newspaper, NotebookPen, Sun, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { siteConfig } from "../lib/site-config";
+import { freshNotices } from "../lib/market-brief";
+import { navGroups, siteConfig } from "../lib/site-config";
 import { useColorMode } from "./MuiProviders";
 
 const DRAWER_WIDTH = 292;
 
+function menuGroups(session) {
+  return navGroups.map((group) =>
+    group.id === "cuenta" && session?.role === "ADMIN"
+      ? { ...group, items: [...group.items, { label: "Usuarios", href: "/usuarios" }] }
+      : group,
+  );
+}
+
 const ICONS = {
   "/": LayoutDashboard,
+  "/noticias": Newspaper,
   "/perfil": UserRound,
   "/mercado": LineChart,
   "/conexion": Cable,
@@ -38,10 +50,31 @@ export default function DashboardShell({ children }) {
   const { mode, toggleColorMode } = useColorMode();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [session, setSession] = useState(null);
+  const [notices, setNotices] = useState([]);
+
+  const onLogin = pathname === "/login";
 
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (onLogin) return undefined;
+    let active = true;
+    const pull = () => {
+      api("/market/brief")
+        .then((brief) => {
+          if (active) setNotices(freshNotices(brief));
+        })
+        .catch(() => {});
+    };
+    pull();
+    const timer = window.setInterval(pull, 3 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [onLogin]);
 
   useEffect(() => {
     if (pathname === "/login") return undefined;
@@ -82,30 +115,47 @@ export default function DashboardShell({ children }) {
           {siteConfig.subtitle}
         </Typography>
       </Stack>
-      <List dense sx={{ px: 1.35, py: 0.2, flexGrow: 1, overflowY: "auto" }} aria-label="Secciones del dashboard">
-        {[...siteConfig.nav, ...(session?.role === "ADMIN" ? [{ label: "Usuarios", href: "/usuarios" }] : [])].map((item) => {
-          const Icon = ICONS[item.href] ?? LayoutDashboard;
-          const selected = pathname === item.href;
-          return (
-            <ListItemButton
-              key={item.href}
-              component={Link}
-              href={item.href}
-              selected={selected}
-              onClick={() => setMobileOpen(false)}
-              sx={{ borderRadius: 1.5, mb: 0.4, color: selected ? "primary.main" : "text.secondary" }}
-            >
-              <ListItemIcon sx={{ minWidth: 34, color: "inherit" }}>
-                <Icon size={18} />
-              </ListItemIcon>
-              <ListItemText
-                primary={item.label}
-                slotProps={{ primary: { sx: { fontWeight: 700, fontSize: "0.9rem" } } }}
-              />
-              {item.pending ? <Chip label="Pendiente" size="small" variant="outlined" sx={{ height: 20, fontSize: "0.65rem" }} /> : null}
-            </ListItemButton>
-          );
-        })}
+      <List dense sx={{ px: 1.35, py: 0.2, flexGrow: 1, overflowY: "auto" }} aria-label="Secciones del dashboard" subheader={<li />}>
+        {menuGroups(session).map((group) => (
+          <li key={group.id}>
+            <ul style={{ padding: 0 }}>
+              <ListSubheader
+                disableSticky
+                sx={{ bgcolor: "transparent", lineHeight: "28px", mt: 0.6, fontWeight: 800, letterSpacing: "0.08em", color: "text.secondary" }}
+              >
+                {group.label}
+              </ListSubheader>
+              {group.items.map((item) => {
+                const Icon = ICONS[item.href] ?? LayoutDashboard;
+                const selected = pathname === item.href;
+                return (
+                  <ListItemButton
+                    key={item.href}
+                    component={Link}
+                    href={item.href}
+                    selected={selected}
+                    onClick={() => setMobileOpen(false)}
+                    sx={{
+                      borderRadius: 1.5,
+                      mb: 0.3,
+                      color: selected ? "primary.main" : "text.secondary",
+                      bgcolor: selected ? "action.selected" : "transparent",
+                    }}
+                  >
+                    <ListItemIcon sx={{ minWidth: 34, color: "inherit" }}>
+                      <Icon size={18} />
+                    </ListItemIcon>
+                    <ListItemText
+                      primary={item.label}
+                      slotProps={{ primary: { sx: { fontWeight: 700, fontSize: "0.9rem" } } }}
+                    />
+                    {item.pending ? <Chip label="Pendiente" size="small" variant="outlined" sx={{ height: 20, fontSize: "0.65rem" }} /> : null}
+                  </ListItemButton>
+                );
+              })}
+            </ul>
+          </li>
+        ))}
       </List>
       {session ? (
         <Stack spacing={0.6} sx={{ px: 2, pb: 2 }}>
@@ -200,6 +250,7 @@ export default function DashboardShell({ children }) {
         </Box>
 
         <Box component="main" sx={{ flexGrow: 1, px: { xs: 1.5, sm: 3 }, pt: 1.8, pb: 5 }}>
+          {notices.length ? <Alert severity="info" sx={{ mb: 1.5 }}>Novedad: {notices.join(" · ")}</Alert> : null}
           {children}
         </Box>
       </Box>

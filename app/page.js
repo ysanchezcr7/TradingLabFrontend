@@ -13,8 +13,10 @@ import Typography from "@mui/material/Typography";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import Chip from "@mui/material/Chip";
+import NewsList from "../components/NewsList";
 import StatusChip from "../components/StatusChip";
 import { api, money, percent } from "../lib/api";
+import { principalNews, quoteColor, signed, timeLabel, whenLabel } from "../lib/market-brief";
 
 const OUTCOMES = [
   { id: "POSITIVE", label: "Positiva" },
@@ -40,14 +42,19 @@ export default function HomePage() {
   const [exposure, setExposure] = useState("");
   const [sheet, setSheet] = useState(null);
   const [dayNote, setDayNote] = useState("");
+  const [brief, setBrief] = useState(null);
+  const [newsRefreshing, setNewsRefreshing] = useState(false);
+  const [newsReply, setNewsReply] = useState(null);
 
   const load = useCallback(async () => {
-    const [active, today, context, plan] = await Promise.all([
+    const [active, today, context, plan, marketBrief] = await Promise.all([
       api("/accounts/active"),
       api("/journal/today"),
       api("/market/context"),
       api("/plan/today"),
+      api("/market/brief"),
     ]);
+    setBrief(marketBrief);
     setSheet(plan);
     setDayNote(plan?.note || "");
     setAccount(active);
@@ -63,6 +70,36 @@ export default function HomePage() {
   useEffect(() => {
     load().catch((err) => setError(err.message || "No se pudo conectar con la API."));
   }, [load]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      api("/market/brief")
+        .then((next) => {
+          setBrief((current) => (current ? { ...current, volatility: next.volatility } : next));
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function refreshNews() {
+    setNewsRefreshing(true);
+    setNewsReply(null);
+    try {
+      const next = await api("/market/brief?refresh=1");
+      setBrief((current) => (current ? { ...current, news: next.news } : next));
+      const count = next.news?.items?.length || 0;
+      const when = next.news?.checkedAt ? timeLabel(next.news.checkedAt) : "";
+      setNewsReply(next.news?.error
+        ? { ok: false, text: next.news.error }
+        : { ok: true, text: `Noticias actualizadas${when ? ` a las ${when}` : ""}. ${count === 1 ? "1 evento" : `${count} eventos`}.` });
+    } catch (err) {
+      setError(err.message);
+      setNewsReply({ ok: false, text: "No se pudo actualizar las noticias." });
+    } finally {
+      setNewsRefreshing(false);
+    }
+  }
 
   async function saveReview(body) {
     if (saving) return;
@@ -202,7 +239,7 @@ export default function HomePage() {
         </CardContent>
       </Card>
 
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "1.2fr 0.8fr" } }}>
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: "1fr" }}>
         <Card>
           <CardContent>
             <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1, flexWrap: "wrap" }}>
@@ -259,23 +296,74 @@ export default function HomePage() {
             </Button>
           </CardContent>
         </Card>
+      </Box>
+
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "0.8fr 1.2fr" } }}>
         <Card>
           <CardContent>
-            <Typography variant="h6" sx={{ mb: 1 }}>Fuentes para revisar</Typography>
-            <Typography color="text.secondary" sx={{ mb: 1 }}>No hay titulares cargados.</Typography>
-            <Stack spacing={0.8}>
-              {(market?.sources || []).map((source) => (
-                <Typography key={source.id} component="a" href={source.url} target="_blank" rel="noreferrer" color="primary">
-                  {source.label}
+            <Typography variant="h6" sx={{ mb: 1 }}>Volatilidad</Typography>
+            <Typography sx={{ fontWeight: 700 }}>Nasdaq 100 · VXN</Typography>
+            {brief?.volatility?.reading ? (
+              <Stack spacing={0.2}>
+                <Typography sx={{ fontSize: "2.15rem", fontWeight: 800, lineHeight: 1.1, color: quoteColor(brief.volatility.reading.change) }}>
+                  {brief.volatility.reading.price}
                 </Typography>
-              ))}
+                {brief.volatility.reading.change ? (
+                  <Typography sx={{ fontWeight: 700, color: quoteColor(brief.volatility.reading.change) }}>
+                    {signed(brief.volatility.reading.change)} ({signed(brief.volatility.reading.changePercent)}%)
+                  </Typography>
+                ) : null}
+                {brief.volatility.reading.asOf ? (
+                  <Typography color="text.secondary">Última impresión {whenLabel(brief.volatility.reading.asOf)}</Typography>
+                ) : null}
+              </Stack>
+            ) : (
+              <Typography color="text.secondary">{brief ? brief.volatility?.error || "Sin lectura." : "Leyendo la cotización."}</Typography>
+            )}
+            <Typography color="text.secondary" sx={{ mt: 0.8, mb: 1.2 }}>{brief?.volatility?.note}</Typography>
+            <Stack spacing={0.8}>
+              <Typography component="a" href={INVESTING_URL} target="_blank" rel="noreferrer" color="primary">
+                Investing · volatilidad Nasdaq 100
+              </Typography>
+              <Typography component="a" href={TRADINGVIEW_URL} target="_blank" rel="noreferrer" color="primary">
+                TradingView · mercado Nasdaq 100
+              </Typography>
             </Stack>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1, flexWrap: "wrap" }}>
+              <Typography variant="h6">Noticias principales</Typography>
+              <Button size="small" variant="outlined" onClick={refreshNews} disabled={newsRefreshing}>
+                {newsRefreshing ? "Actualizando" : "Actualizar"}
+              </Button>
+            </Stack>
+            {newsReply ? <Alert severity={newsReply.ok ? "success" : "warning"} sx={{ mb: 1 }}>{newsReply.text}</Alert> : null}
+            <Typography color="text.secondary" sx={{ mb: 1 }}>
+              Las tres más próximas. Alto es la marca de Forex Factory. No es una señal.
+              {brief?.news?.checkedAt ? ` Leídas a las ${timeLabel(brief.news.checkedAt)}.` : ""}
+            </Typography>
+            {brief?.news?.error ? <Typography color="text.secondary">{brief.news.error}</Typography> : null}
+            {principalNews(brief?.news?.items).length ? (
+              <Box sx={{ mb: 1.2 }}>
+                <NewsList items={principalNews(brief.news.items)} />
+              </Box>
+            ) : (
+              <Typography color="text.secondary" sx={{ mb: 1.2 }}>
+                {brief ? "Hoy no hay eventos High en el calendario de esta semana." : "Leyendo el calendario."}
+              </Typography>
+            )}
+            <Button component={Link} href="/noticias" variant="outlined">Ver todas</Button>
           </CardContent>
         </Card>
       </Box>
     </Stack>
   );
 }
+
+const INVESTING_URL = "https://es.investing.com/indices/cboe-nasdaq-100-voltility";
+const TRADINGVIEW_URL = "https://www.tradingview.com/heatmap/stock/#{\"dataSource\":\"NASDAQ100\",\"blockColor\":\"change\",\"blockSize\":\"market_cap_basic\",\"grouping\":\"sector\"}";
 
 const RULE_KINDS = [
   { id: "ROUTINE", label: "Rutina" },
