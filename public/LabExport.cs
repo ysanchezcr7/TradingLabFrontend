@@ -1,5 +1,5 @@
 // Indicador de solo lectura para NinjaTrader 8.
-// Copia velas cerradas al laboratorio. No envía órdenes ni recalcula la Nube, la EMA ni el NCAT con otra fórmula.
+// Copia velas cerradas y las órdenes que ya se ejecutaron. No envía órdenes ni recalcula la Nube, la EMA ni el NCAT.
 // Si el indicador instalado no responde, la vela sale igual y el indicador queda sin valor.
 
 #region Using declarations
@@ -13,6 +13,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Windows.Media;
+using NinjaTrader.Cbi;
 using NinjaTrader.Data;
 using NinjaTrader.NinjaScript;
 #endregion
@@ -37,7 +38,7 @@ namespace NinjaTrader.NinjaScript.Indicators
 			if (State == State.SetDefaults)
 			{
 				Name = "LabExport";
-				Description = "Envía velas cerradas al laboratorio. No envía órdenes.";
+				Description = "Envía velas cerradas y la orden ya ejecutada: lado, precios, tipo y puntos. No envía órdenes.";
 				Calculate = Calculate.OnBarClose;
 				IsOverlay = true;
 				DisplayInDataBox = false;
@@ -60,9 +61,12 @@ namespace NinjaTrader.NinjaScript.Indicators
 				worker.IsBackground = true;
 				worker.Name = "LabExport";
 				worker.Start();
+				RememberConnection();
+				AttachExecutions();
 			}
 			else if (State == State.Terminated)
 			{
+				DetachExecutions();
 				running = false;
 				lock (gate)
 					Monitor.PulseAll(gate);
@@ -342,6 +346,339 @@ namespace NinjaTrader.NinjaScript.Indicators
 			if (value == null)
 				return "null";
 			return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+		}
+
+		private void RememberConnection()
+		{
+			lock (orderGate)
+			{
+				sharedUrl = ApiUrl ?? "";
+				sharedToken = Token ?? "";
+			}
+		}
+
+		private void AttachExecutions()
+		{
+			lock (hookGate)
+			{
+				if (listening)
+					return;
+				listening = true;
+				if (listeners == 0)
+				{
+					foreach (Account account in Account.All)
+					{
+						account.ExecutionUpdate -= OnExecutionUpdate;
+						account.ExecutionUpdate += OnExecutionUpdate;
+					}
+				}
+				listeners++;
+				if (!orderRunning)
+				{
+					orderRunning = true;
+					orderThread = new Thread(OrderLoop);
+					orderThread.IsBackground = true;
+					orderThread.Name = "LabExportOrders";
+					orderThread.Start();
+				}
+			}
+		}
+
+		private void DetachExecutions()
+		{
+			lock (hookGate)
+			{
+				if (!listening)
+					return;
+				listening = false;
+				listeners = Math.Max(0, listeners - 1);
+				if (listeners == 0)
+				{
+					foreach (Account account in Account.All)
+						account.ExecutionUpdate -= OnExecutionUpdate;
+				}
+			}
+		}
+
+		private static void OnExecutionUpdate(object sender, ExecutionEventArgs args)
+		{
+			try
+			{
+				if (args == null || args.Execution == null || args.Operation != Operation.Add)
+					return;
+				Execution fill = args.Execution;
+				if (fill.Instrument == null || fill.Instrument.MasterInstrument == null)
+					return;
+				string symbol = fill.Instrument.MasterInstrument.Name;
+				if (symbol != "MNQ" && symbol != "NQ")
+					return;
+				string side = SideOf(fill);
+				if (side == null || string.IsNullOrWhiteSpace(fill.ExecutionId))
+					return;
+
+				string key = (fill.Account != null ? fill.Account.Name : "cuenta") + "|" + symbol;
+				lock (orderGate)
+				{
+					OpenOrder open;
+					openOrders.TryGetValue(key, out open);
+					if (open == null || open.Side == side)
+					{
+						if (open == null)
+						{
+							open = new OpenOrder();
+							open.ExternalId = fill.ExecutionId;
+							open.Side = side;
+							open.Symbol = symbol;
+							open.Venue = VenueOf(fill);
+							open.OpenedAt = fill.Time;
+							open.OrderType = OrderKind(fill);
+							open.OrderName = fill.Order != null ? fill.Order.Name : null;
+							open.LimitPrice = LimitOf(fill);
+							openOrders[key] = open;
+						}
+						double nextQty = open.Quantity + fill.Quantity;
+						open.EntryPrice = nextQty <= 0 ? fill.Price : ((open.EntryPrice * open.Quantity) + (fill.Price * fill.Quantity)) / nextQty;
+						open.Quantity = nextQty;
+						open.Commission += fill.Commission;
+						Enqueue(open, 0, null, null);
+						return;
+					}
+
+					double closing = Math.Min(open.Quantity, fill.Quantity);
+					double pointValue = symbol == "MNQ" ? 2d : 20d;
+					double points = open.Side == "BUY" ? fill.Price - open.EntryPrice : open.EntryPrice - fill.Price;
+					double entryFee = open.Quantity <= 0 ? 0 : open.Commission * (closing / open.Quantity);
+					double pnl = (points * pointValue * closing) - entryFee - fill.Commission;
+					if (closing + 0.0000001 < open.Quantity)
+					{
+						var slice = new OpenOrder();
+						slice.ExternalId = open.ExternalId + ":" + fill.ExecutionId;
+						slice.Side = open.Side;
+						slice.Symbol = open.Symbol;
+						slice.Venue = open.Venue;
+						slice.Quantity = closing;
+						slice.EntryPrice = open.EntryPrice;
+						slice.Commission = entryFee + fill.Commission;
+						slice.OpenedAt = open.OpenedAt;
+						slice.OrderType = open.OrderType;
+						slice.OrderName = open.OrderName;
+						slice.LimitPrice = open.LimitPrice;
+						Enqueue(slice, closing, fill.Price, pnl, OrderKind(fill), fill.Time);
+						open.Quantity -= closing;
+						open.Commission = Math.Max(0, open.Commission - entryFee);
+						Enqueue(open, 0, null, null);
+					}
+					else
+					{
+						open.Commission = entryFee + fill.Commission;
+						Enqueue(open, closing, fill.Price, pnl, OrderKind(fill), fill.Time);
+						openOrders.Remove(key);
+					}
+					double leftover = fill.Quantity - closing;
+					if (leftover > 0.0000001)
+					{
+						var flipped = new OpenOrder();
+						flipped.ExternalId = fill.ExecutionId;
+						flipped.Side = side;
+						flipped.Symbol = symbol;
+						flipped.Venue = VenueOf(fill);
+						flipped.Quantity = leftover;
+						flipped.EntryPrice = fill.Price;
+						flipped.Commission = 0;
+						flipped.OpenedAt = fill.Time;
+						flipped.OrderType = OrderKind(fill);
+						flipped.OrderName = fill.Order != null ? fill.Order.Name : null;
+						flipped.LimitPrice = LimitOf(fill);
+						openOrders[key] = flipped;
+						Enqueue(flipped, 0, null, null);
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				NinjaTrader.Code.Output.Process("LabExport orden: " + ex.Message, PrintTo.OutputTab1);
+			}
+		}
+
+		private static void Enqueue(OpenOrder open, double closedQty, double? exitPrice, double? pnl, string exitOrderType = null, DateTime? closedAt = null)
+		{
+			bool closed = exitPrice.HasValue;
+			string key = "nt8-order|" + open.ExternalId + "|" + (closed ? "closed" : "open") + "|" + Num(closed ? closedQty : open.Quantity) + "|" + (pnl.HasValue ? Num(pnl.Value) : "na");
+			var json = new StringBuilder();
+			json.Append("{\"idempotencyKey\":").Append(Js(key));
+			json.Append(",\"source\":\"ninja-lab-export\",\"synthetic\":false,\"venue\":").Append(Js(open.Venue));
+			json.Append(",\"executions\":[{");
+			json.Append("\"externalId\":").Append(Js(open.ExternalId));
+			json.Append(",\"symbol\":").Append(Js(open.Symbol));
+			json.Append(",\"side\":").Append(Js(open.Side));
+			json.Append(",\"venue\":").Append(Js(open.Venue));
+			json.Append(",\"quantity\":").Append(Js(Num(closed ? closedQty : open.Quantity)));
+			json.Append(",\"entryPrice\":").Append(Js(Num(open.EntryPrice)));
+			json.Append(",\"exitPrice\":").Append(exitPrice.HasValue ? Js(Num(exitPrice.Value)) : "null");
+			json.Append(",\"realizedPnl\":").Append(pnl.HasValue ? Js(pnl.Value.ToString("0.00", CultureInfo.InvariantCulture)) : "null");
+			json.Append(",\"commission\":").Append(Js(open.Commission.ToString("0.00", CultureInfo.InvariantCulture)));
+			json.Append(",\"orderType\":").Append(Js(open.OrderType));
+			json.Append(",\"exitOrderType\":").Append(Js(exitOrderType));
+			json.Append(",\"orderName\":").Append(Js(string.IsNullOrWhiteSpace(open.OrderName) ? null : open.OrderName));
+			json.Append(",\"limitPrice\":").Append(open.LimitPrice > 0 ? Num(open.LimitPrice) : "null");
+			json.Append(",\"openedAt\":").Append(Js(Stamp(open.OpenedAt)));
+			json.Append(",\"closedAt\":").Append(closed ? Js(Stamp(closedAt ?? DateTime.UtcNow)) : "null");
+			json.Append(",\"note\":").Append(Js("Orden ejecutada en NinjaTrader. Marca qué regla se cumplió y cuál se violó."));
+			json.Append("}]}");
+			orderBodies.Enqueue(json.ToString());
+			Monitor.Pulse(orderGate);
+		}
+
+		private static void OrderLoop()
+		{
+			while (orderRunning || OrderCount() > 0)
+			{
+				string body = null;
+				string url;
+				string token;
+				lock (orderGate)
+				{
+					while (orderBodies.Count == 0 && orderRunning)
+						Monitor.Wait(orderGate, 1000);
+					if (orderBodies.Count > 0)
+						body = orderBodies.Dequeue();
+					url = sharedUrl;
+					token = sharedToken;
+				}
+				if (body == null)
+					continue;
+				if (!PostOrder(url, token, body))
+				{
+					lock (orderGate)
+						orderBodies.Enqueue(body);
+					Thread.Sleep(2000);
+				}
+			}
+		}
+
+		private static int OrderCount()
+		{
+			lock (orderGate)
+				return orderBodies.Count;
+		}
+
+		private static bool PostOrder(string apiUrl, string token, string body)
+		{
+			if (string.IsNullOrWhiteSpace(apiUrl) || string.IsNullOrWhiteSpace(token))
+				return false;
+			try
+			{
+				var request = (HttpWebRequest)WebRequest.Create(apiUrl.TrimEnd('/') + "/journal/executions/import");
+				request.Method = "POST";
+				request.ContentType = "application/json";
+				request.Headers.Add("x-ingest-token", token.Trim());
+				request.Timeout = 4000;
+				byte[] bytes = Encoding.UTF8.GetBytes(body);
+				request.ContentLength = bytes.Length;
+				using (var stream = request.GetRequestStream())
+					stream.Write(bytes, 0, bytes.Length);
+				using (var response = (HttpWebResponse)request.GetResponse())
+					return (int)response.StatusCode >= 200 && (int)response.StatusCode < 300;
+			}
+			catch (WebException ex)
+			{
+				var http = ex.Response as HttpWebResponse;
+				if (http != null && (int)http.StatusCode == 409)
+					return true;
+				return false;
+			}
+			catch
+			{
+				return false;
+			}
+		}
+
+		private static string OrderKind(Execution fill)
+		{
+			if (fill.Order == null)
+				return null;
+			if (fill.Order.OrderType == OrderType.Market)
+				return "MARKET";
+			if (fill.Order.OrderType == OrderType.Limit)
+				return "LIMIT";
+			if (fill.Order.OrderType == OrderType.StopMarket)
+				return "STOP";
+			if (fill.Order.OrderType == OrderType.StopLimit)
+				return "STOP_LIMIT";
+			if (fill.Order.OrderType == OrderType.MIT)
+				return "MIT";
+			return null;
+		}
+
+		private static double LimitOf(Execution fill)
+		{
+			if (fill.Order == null)
+				return 0;
+			if (fill.Order.OrderType != OrderType.Limit && fill.Order.OrderType != OrderType.StopLimit)
+				return 0;
+			return fill.Order.LimitPrice > 0 ? fill.Order.LimitPrice : 0;
+		}
+
+		private static string SideOf(Execution fill)
+		{
+			if (fill.Order == null)
+				return null;
+			if (fill.Order.OrderAction == OrderAction.Buy || fill.Order.OrderAction == OrderAction.BuyToCover)
+				return "BUY";
+			if (fill.Order.OrderAction == OrderAction.Sell || fill.Order.OrderAction == OrderAction.SellShort)
+				return "SELL";
+			return null;
+		}
+
+		private static string VenueOf(Execution fill)
+		{
+			try
+			{
+				if (fill.Account != null && fill.Account.Connection != null && fill.Account.Connection.Options != null)
+				{
+					string provider = fill.Account.Connection.Options.Provider.ToString();
+					if (provider == "Simulator")
+						return "SIM";
+					if (provider == "Playback")
+						return "REPLAY";
+				}
+			}
+			catch
+			{
+			}
+			return "LIVE";
+		}
+
+		private static string Stamp(DateTime value)
+		{
+			DateTime utc = value.Kind == DateTimeKind.Utc ? value : value.ToUniversalTime();
+			return utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+		}
+
+		private bool listening;
+		private static int listeners;
+		private static readonly object hookGate = new object();
+		private static readonly object orderGate = new object();
+		private static readonly Dictionary<string, OpenOrder> openOrders = new Dictionary<string, OpenOrder>();
+		private static readonly Queue<string> orderBodies = new Queue<string>();
+		private static Thread orderThread;
+		private static bool orderRunning;
+		private static string sharedUrl = "";
+		private static string sharedToken = "";
+
+		private class OpenOrder
+		{
+			public string ExternalId;
+			public string Side;
+			public string Symbol;
+			public string Venue;
+			public double Quantity;
+			public double EntryPrice;
+			public double Commission;
+			public DateTime OpenedAt;
+			public string OrderType;
+			public string OrderName;
+			public double LimitPrice;
 		}
 
 		#region Properties

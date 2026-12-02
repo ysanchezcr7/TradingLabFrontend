@@ -12,7 +12,7 @@ import ListItemText from "@mui/material/ListItemText";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { BookOpen, Cable, ChartColumn, FlaskConical, History, LayoutDashboard, LineChart, LogOut, Menu, Moon, NotebookPen, ShieldCheck, Sun, Users } from "lucide-react";
+import { Cable, ChartColumn, LayoutDashboard, LineChart, LogOut, Menu, Moon, NotebookPen, Sun, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -24,14 +24,11 @@ const DRAWER_WIDTH = 292;
 
 const ICONS = {
   "/": LayoutDashboard,
+  "/perfil": UserRound,
   "/mercado": LineChart,
   "/conexion": Cable,
-  "/validador": ShieldCheck,
-  "/oportunidades": History,
   "/bitacora": NotebookPen,
   "/estadisticas": ChartColumn,
-  "/backtesting": FlaskConical,
-  "/manual": BookOpen,
   "/usuarios": Users,
 };
 

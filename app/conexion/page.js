@@ -20,7 +20,7 @@ const STEPS = [
   "Borra el contenido generado y pega el archivo descargado. Compila con F5. El indicador queda en la lista cuando la compilación termina sin errores.",
   "Abre un gráfico de MNQ por cada temporalidad del plan: 2M, 5M, 15M, 30M, 1H, 2H, 4H, diario y semanal. LabExport solo ve el gráfico en el que está montado.",
   "En cada gráfico: clic derecho, Indicators, LabExport. Rellena los campos de abajo y pulsa OK.",
-  "Deja el gráfico abierto. Al cerrarse cada vela, NinjaTrader la envía a tu cuenta. Las órdenes siguen saliendo a mano desde NinjaTrader.",
+  "Deja el gráfico abierto con la cuenta ya conectada. Cada vela cerrada entra en tu cuenta. Cuando una orden de MNQ o NQ se ejecuta, también entra en la bitácora. LabExport no manda órdenes: las sigues ejecutando tú en NinjaTrader.",
 ];
 
 export default function ConnectionPage() {
@@ -97,7 +97,7 @@ export default function ConnectionPage() {
         <CardContent>
           <Typography variant="h4" component="h1" sx={{ mb: 1 }}>Datos de tu conexión</Typography>
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            El sitio se abre en Vercel. En LabExport se pega la dirección HTTPS de ngrok y tu token. Las velas quedan en tu cuenta.
+            El sitio se abre en Vercel. En LabExport se pega la dirección HTTPS de ngrok y tu token. Las velas y las órdenes ya ejecutadas quedan en tu cuenta.
           </Typography>
           <Stack spacing={1.4}>
             <TextField
