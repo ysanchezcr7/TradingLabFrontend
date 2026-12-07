@@ -18,7 +18,7 @@ const STEPS = [
   "Descarga LabExport.cs con el botón de esta página.",
   "En NinjaTrader 8 abre New, luego NinjaScript Editor. En Indicators crea un indicador nuevo con el nombre LabExport.",
   "Borra el contenido generado y pega el archivo descargado. Compila con F5. El indicador queda en la lista cuando la compilación termina sin errores.",
-  "Abre un gráfico de MNQ por cada temporalidad del plan: 2M, 5M, 15M, 30M, 1H, 2H, 4H, diario y semanal. LabExport solo ve el gráfico en el que está montado.",
+  "Abre un gráfico de MNQ por cada temporalidad activa del catálogo. Los códigos son los del plan: 2M, 5M, 15M, 30M, 1H, 2H, 4H, diario y semanal. LabExport solo ve el gráfico en el que está montado.",
   "En cada gráfico: clic derecho, Indicators, LabExport. Rellena los campos de abajo y pulsa OK.",
   "Deja el gráfico abierto con la cuenta ya conectada. Cada vela cerrada entra en tu cuenta. Cuando una orden de MNQ o NQ se ejecuta, también entra en la bitácora. LabExport no manda órdenes: las sigues ejecutando tú en NinjaTrader.",
 ];

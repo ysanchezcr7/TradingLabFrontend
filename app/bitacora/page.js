@@ -19,7 +19,10 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { Check, Info, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import IconTip from "../../components/IconTip";
+import PlanGroup from "../../components/PlanGroup";
 import { api, money } from "../../lib/api";
 
 const EMPTY = {
@@ -58,12 +61,15 @@ export default function JournalPage() {
   const [results, setResults] = useState(null);
   const [ruleText, setRuleText] = useState("");
   const [ruleKind, setRuleKind] = useState("ANALYSIS");
+  const [parameterText, setParameterText] = useState("");
+  const [parameterParent, setParameterParent] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editingText, setEditingText] = useState("");
   const [editingKind, setEditingKind] = useState("ANALYSIS");
   const [form, setForm] = useState(EMPTY);
   const [drafts, setDrafts] = useState({});
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [openKinds, setOpenKinds] = useState([]);
   const [error, setError] = useState("");
 
   async function load() {
@@ -138,23 +144,50 @@ export default function JournalPage() {
     try {
       await api("/plan/rules", { method: "POST", body: JSON.stringify({ text: ruleText, kind: ruleKind }) });
       setRuleText("");
+      revealKind(ruleKind);
       await load();
     } catch (err) {
       setError(err.message);
     }
   }
 
+  async function addParameter(event, parentId) {
+    event.preventDefault();
+    setError("");
+    try {
+      await api("/plan/rules", { method: "POST", body: JSON.stringify({ text: parameterText, parentId }) });
+      setParameterText("");
+      setParameterParent(null);
+      revealKind("ENTRY");
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function revealKind(id) {
+    setOpenKinds((current) => (current.includes(id) ? current : [...current, id]));
+  }
+
+  function toggleKind(id) {
+    setOpenKinds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  }
+
   function startEdit(rule) {
     setEditingId(rule.id);
     setEditingText(rule.text);
     setEditingKind(rule.kind || "ANALYSIS");
+    revealKind(rule.kind || "ANALYSIS");
   }
 
   async function saveEdit(event) {
     event.preventDefault();
     setError("");
     try {
-      await api(`/plan/rules/${editingId}`, { method: "PATCH", body: JSON.stringify({ text: editingText, kind: editingKind }) });
+      const current = rules.find((rule) => rule.id === editingId);
+      const body = current?.parentId ? { text: editingText } : { text: editingText, kind: editingKind };
+      await api(`/plan/rules/${editingId}`, { method: "PATCH", body: JSON.stringify(body) });
+      if (!current?.parentId) revealKind(editingKind);
       setEditingId(null);
       setEditingText("");
       await load();
@@ -256,51 +289,101 @@ export default function JournalPage() {
 
   return (
     <Stack spacing={2}>
-      <Alert severity="info">
-        Cada operación guarda el lado, los precios, los puntos, cuánto arriesgaste, cuánto ganaste o perdiste, por qué salió así y qué reglas se cumplieron o se violaron. Si NinjaTrader manda la orden, completas aquí el recorrido y el motivo. Desde aquí no se envían órdenes.
-      </Alert>
+      <Stack direction="row" sx={{ justifyContent: "flex-end" }}>
+        <IconTip title="Cada operación guarda el lado, los precios, los puntos, cuánto arriesgaste, el resultado y las reglas. Si NinjaTrader manda la orden, completas aquí el recorrido. Desde aquí no se envían órdenes.">
+          <Info size={18} />
+        </IconTip>
+      </Stack>
       {error ? <Alert severity="error">{error}</Alert> : null}
 
       <Card>
         <CardContent>
-          <Typography variant="h4" component="h1" sx={{ mb: 1 }}>Trading Plan</Typography>
-          <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-            Cada regla tiene un tipo: rutina, análisis, entrada, salida o riesgo. Puedes editar el texto y el tipo. Activar una regla no autoriza una entrada.
-          </Typography>
-          <Stack component="form" direction={{ xs: "column", sm: "row" }} spacing={1.2} onSubmit={addRule} sx={{ mb: 1.5 }}>
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: "center", mb: 1 }}>
+            <Typography variant="h4" component="h1">Trading Plan</Typography>
+            <IconTip title="Rutina, análisis, entrada, salida o riesgo. Una entrada puede llevar parámetros. Activar una regla no autoriza la entrada.">
+              <Info size={18} />
+            </IconTip>
+          </Stack>
+          <Stack component="form" direction={{ xs: "column", sm: "row" }} spacing={1.2} onSubmit={addRule} sx={{ mb: 1.5, alignItems: "center" }}>
             <TextField select label="Tipo" value={ruleKind} onChange={(event) => setRuleKind(event.target.value)} sx={{ minWidth: 140 }}>
               {RULE_KINDS.map((kind) => <MenuItem key={kind.id} value={kind.id}>{kind.label}</MenuItem>)}
             </TextField>
-            <TextField label="Nueva regla" value={ruleText} onChange={(event) => setRuleText(event.target.value)} fullWidth placeholder="Ejemplo: solo opero a favor de la tendencia de 15 minutos" />
-            <Button type="submit" variant="contained" sx={{ alignSelf: "flex-start" }}>Agregar</Button>
+            <TextField label="Nueva regla" value={ruleText} onChange={(event) => setRuleText(event.target.value)} fullWidth />
+            <IconTip title="Agregar regla" type="submit" color="primary"><Plus size={18} /></IconTip>
           </Stack>
-          <Stack spacing={1.2}>
+          <Stack>
             {rulesByKind(rules).map((group) => (
-              <Stack key={group.id} spacing={0.4}>
-                <Typography sx={{ fontWeight: 700 }}>{group.label}</Typography>
+              <PlanGroup
+                key={group.id}
+                title={group.label}
+                detail={String(group.rules.length)}
+                expanded={openKinds.includes(group.id)}
+                onChange={() => toggleKind(group.id)}
+              >
+                <Stack spacing={0.4}>
                 {group.rules.map((rule) => (
-                  editingId === rule.id ? (
-                    <Stack key={rule.id} component="form" direction={{ xs: "column", sm: "row" }} spacing={1} onSubmit={saveEdit} sx={{ alignItems: "center" }}>
-                      <TextField select label="Tipo" value={editingKind} onChange={(event) => setEditingKind(event.target.value)} sx={{ minWidth: 140 }} size="small">
-                        {RULE_KINDS.map((kind) => <MenuItem key={kind.id} value={kind.id}>{kind.label}</MenuItem>)}
-                      </TextField>
-                      <TextField value={editingText} onChange={(event) => setEditingText(event.target.value)} fullWidth size="small" label="Texto de la regla" />
-                      <Button type="submit" size="small" variant="contained">Guardar</Button>
-                      <Button type="button" size="small" onClick={() => setEditingId(null)}>Cancelar</Button>
-                    </Stack>
-                  ) : (
-                    <Stack key={rule.id} direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                      <FormControlLabel
-                        sx={{ flexGrow: 1, mr: 0 }}
-                        control={<Checkbox checked={rule.active} onChange={() => toggleActive(rule)} />}
-                        label={rule.text}
-                      />
-                      <Button size="small" onClick={() => startEdit(rule)}>Editar</Button>
-                      <Button size="small" onClick={() => removeRule(rule.id)}>Quitar</Button>
-                    </Stack>
-                  )
+                  <Stack key={rule.id} spacing={0.6}>
+                    {editingId === rule.id ? (
+                      <Stack component="form" direction={{ xs: "column", sm: "row" }} spacing={1} onSubmit={saveEdit} sx={{ alignItems: "center" }}>
+                        <TextField select label="Tipo" value={editingKind} onChange={(event) => setEditingKind(event.target.value)} sx={{ minWidth: 140 }} size="small">
+                          {RULE_KINDS.map((kind) => <MenuItem key={kind.id} value={kind.id}>{kind.label}</MenuItem>)}
+                        </TextField>
+                        <TextField value={editingText} onChange={(event) => setEditingText(event.target.value)} fullWidth size="small" label="Texto" />
+                        <IconTip title="Guardar" type="submit" color="primary"><Check size={18} /></IconTip>
+                        <IconTip title="Cancelar" onClick={() => setEditingId(null)}><X size={18} /></IconTip>
+                      </Stack>
+                    ) : (
+                      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                        <FormControlLabel
+                          sx={{ flexGrow: 1, mr: 0 }}
+                          control={<Checkbox checked={rule.active} onChange={() => toggleActive(rule)} />}
+                          label={rule.text}
+                        />
+                        <IconTip title="Editar" onClick={() => startEdit(rule)}><Pencil size={18} /></IconTip>
+                        <IconTip title="Quitar" onClick={() => removeRule(rule.id)}><Trash2 size={18} /></IconTip>
+                      </Stack>
+                    )}
+                    {rule.kind === "ENTRY" ? (
+                      <Stack spacing={0.6} sx={{ pl: { xs: 0, sm: 4 } }}>
+                        {childRules(rules, rule.id).map((parameter) => (
+                          editingId === parameter.id ? (
+                            <Stack key={parameter.id} component="form" direction={{ xs: "column", sm: "row" }} spacing={1} onSubmit={saveEdit} sx={{ alignItems: "center" }}>
+                              <TextField value={editingText} onChange={(event) => setEditingText(event.target.value)} fullWidth size="small" label="Texto" />
+                              <IconTip title="Guardar" type="submit" color="primary"><Check size={18} /></IconTip>
+                              <IconTip title="Cancelar" onClick={() => setEditingId(null)}><X size={18} /></IconTip>
+                            </Stack>
+                          ) : (
+                            <Stack key={parameter.id} direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                              <FormControlLabel
+                                sx={{ flexGrow: 1, mr: 0 }}
+                                control={<Checkbox checked={parameter.active} onChange={() => toggleActive(parameter)} />}
+                                label={parameter.text}
+                              />
+                              <IconTip title="Editar parámetro" onClick={() => startEdit(parameter)}><Pencil size={18} /></IconTip>
+                              <IconTip title="Quitar parámetro" onClick={() => removeRule(parameter.id)}><Trash2 size={18} /></IconTip>
+                            </Stack>
+                          )
+                        ))}
+                        <Stack component="form" direction={{ xs: "column", sm: "row" }} spacing={1} onSubmit={(event) => addParameter(event, rule.id)}>
+                          <TextField
+                            size="small"
+                            value={parameterParent === rule.id ? parameterText : ""}
+                            onChange={(event) => {
+                              setParameterParent(rule.id);
+                              setParameterText(event.target.value);
+                            }}
+                            fullWidth
+                            placeholder="Parámetro"
+                            slotProps={{ htmlInput: { "aria-label": "Parámetro de esta entrada" } }}
+                          />
+                          <IconTip title="Agregar parámetro" type="submit" color="primary"><Plus size={18} /></IconTip>
+                        </Stack>
+                      </Stack>
+                    ) : null}
+                  </Stack>
                 ))}
-              </Stack>
+                </Stack>
+              </PlanGroup>
             ))}
             {rules.length === 0 ? <Typography color="text.secondary">Todavía no hay reglas.</Typography> : null}
           </Stack>
@@ -364,13 +447,22 @@ export default function JournalPage() {
             <TextField label="Por qué salió así" value={form.note} onChange={(event) => setField("note", event.target.value)} fullWidth placeholder="Si salió mal, escribe el motivo. Si salió bien, qué hiciste." />
             <Typography sx={{ fontWeight: 700 }}>Reglas de esta operación</Typography>
             <Typography color="text.secondary">Si salió mal, marca la que no se cumplió. Si salió bien, marca las que sí.</Typography>
-            {rules.filter((rule) => rule.active).length ? (
+            {topRules(rules).length ? (
               <Stack spacing={0.6}>
-                {rules.filter((rule) => rule.active).map((rule) => (
-                  <Stack key={rule.id} direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                    <Typography sx={{ flexGrow: 1 }}>{kindLabel(rule.kind)} · {rule.text}</Typography>
-                    <Button type="button" size="small" variant={form.ruleMarks[rule.id] === "FOLLOWED" ? "contained" : "outlined"} onClick={() => chooseRule(rule.id, "FOLLOWED")}>Se cumplió</Button>
-                    <Button type="button" size="small" color="warning" variant={form.ruleMarks[rule.id] === "VIOLATED" ? "contained" : "outlined"} onClick={() => chooseRule(rule.id, "VIOLATED")}>No se cumplió</Button>
+                {topRules(rules).map((rule) => (
+                  <Stack key={rule.id} spacing={0.4}>
+                    <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                      <Typography sx={{ flexGrow: 1 }}>{kindLabel(rule.kind)} · {rule.text}</Typography>
+                      <Button type="button" size="small" variant={form.ruleMarks[rule.id] === "FOLLOWED" ? "contained" : "outlined"} onClick={() => chooseRule(rule.id, "FOLLOWED")}>Se cumplió</Button>
+                      <Button type="button" size="small" color="warning" variant={form.ruleMarks[rule.id] === "VIOLATED" ? "contained" : "outlined"} onClick={() => chooseRule(rule.id, "VIOLATED")}>No se cumplió</Button>
+                    </Stack>
+                    {childRules(rules, rule.id).filter((parameter) => parameter.active).map((parameter) => (
+                      <Stack key={parameter.id} direction="row" spacing={1} sx={{ alignItems: "center", pl: 2 }}>
+                        <Typography sx={{ flexGrow: 1 }}>Parámetro · {parameter.text}</Typography>
+                        <Button type="button" size="small" variant={form.ruleMarks[parameter.id] === "FOLLOWED" ? "contained" : "outlined"} onClick={() => chooseRule(parameter.id, "FOLLOWED")}>Se cumplió</Button>
+                        <Button type="button" size="small" color="warning" variant={form.ruleMarks[parameter.id] === "VIOLATED" ? "contained" : "outlined"} onClick={() => chooseRule(parameter.id, "VIOLATED")}>No se cumplió</Button>
+                      </Stack>
+                    ))}
                   </Stack>
                 ))}
               </Stack>
@@ -396,7 +488,7 @@ export default function JournalPage() {
           <Stack spacing={0.8}>
             {(results?.rules || []).map((rule) => (
               <Typography key={rule.id}>
-                {kindLabel(rule.kind)} · {rule.text}: cumplida {rule.followed.trades} {rule.followed.netUsd != null ? `· neto ${money(rule.followed.netUsd)}` : ""}
+                {rule.parentId ? "Parámetro" : kindLabel(rule.kind)} · {rule.text}: cumplida {rule.followed.trades} {rule.followed.netUsd != null ? `· neto ${money(rule.followed.netUsd)}` : ""}
                 {" · "}violada {rule.violated.trades} {rule.violated.netUsd != null ? `· neto ${money(rule.violated.netUsd)}` : ""}
               </Typography>
             ))}
@@ -470,13 +562,25 @@ export default function JournalPage() {
                 </TableCell>
                 <TableCell>
                   <Stack spacing={0.4}>
-                    {rules.filter((rule) => rule.active).map((rule) => {
+                    {topRules(rules).map((rule) => {
                       const markState = (row.rules || []).find((item) => item.id === rule.id);
                       return (
-                        <Stack key={rule.id} direction="row" spacing={0.6} sx={{ alignItems: "center" }}>
-                          <Typography variant="body2" sx={{ flexGrow: 1 }}>{kindLabel(rule.kind)} · {rule.text}</Typography>
-                          <Button size="small" variant={markState?.result === "FOLLOWED" ? "contained" : "text"} onClick={() => mark(row, rule.id, "FOLLOWED")}>Se cumplió</Button>
-                          <Button size="small" color="warning" variant={markState?.result === "VIOLATED" ? "contained" : "text"} onClick={() => mark(row, rule.id, "VIOLATED")}>No se cumplió</Button>
+                        <Stack key={rule.id} spacing={0.3}>
+                          <Stack direction="row" spacing={0.6} sx={{ alignItems: "center" }}>
+                            <Typography variant="body2" sx={{ flexGrow: 1 }}>{kindLabel(rule.kind)} · {rule.text}</Typography>
+                            <Button size="small" variant={markState?.result === "FOLLOWED" ? "contained" : "text"} onClick={() => mark(row, rule.id, "FOLLOWED")}>Se cumplió</Button>
+                            <Button size="small" color="warning" variant={markState?.result === "VIOLATED" ? "contained" : "text"} onClick={() => mark(row, rule.id, "VIOLATED")}>No se cumplió</Button>
+                          </Stack>
+                          {childRules(rules, rule.id).filter((parameter) => parameter.active).map((parameter) => {
+                            const parameterMark = (row.rules || []).find((item) => item.id === parameter.id);
+                            return (
+                              <Stack key={parameter.id} direction="row" spacing={0.6} sx={{ alignItems: "center", pl: 1.5 }}>
+                                <Typography variant="body2" sx={{ flexGrow: 1 }}>Parámetro · {parameter.text}</Typography>
+                                <Button size="small" variant={parameterMark?.result === "FOLLOWED" ? "contained" : "text"} onClick={() => mark(row, parameter.id, "FOLLOWED")}>Se cumplió</Button>
+                                <Button size="small" color="warning" variant={parameterMark?.result === "VIOLATED" ? "contained" : "text"} onClick={() => mark(row, parameter.id, "VIOLATED")}>No se cumplió</Button>
+                              </Stack>
+                            );
+                          })}
                         </Stack>
                       );
                     })}
@@ -513,8 +617,16 @@ const RULE_KINDS = [
 function rulesByKind(rules) {
   return RULE_KINDS.map((kind) => ({
     ...kind,
-    rules: (rules || []).filter((rule) => (rule.kind || "ANALYSIS") === kind.id),
+    rules: (rules || []).filter((rule) => !rule.parentId && (rule.kind || "ANALYSIS") === kind.id),
   })).filter((group) => group.rules.length);
+}
+
+function topRules(rules) {
+  return (rules || []).filter((rule) => rule.active && !rule.parentId);
+}
+
+function childRules(rules, parentId) {
+  return (rules || []).filter((rule) => rule.parentId === parentId);
 }
 
 function kindLabel(kind) {

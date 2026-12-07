@@ -5,15 +5,18 @@ import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, money } from "../../lib/api";
 
 export default function StatsPage() {
   const [data, setData] = useState(null);
+  const [coverage, setCoverage] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     api("/analytics").then(setData).catch((err) => setError(err.message));
+    api("/catalog/coverage").then(setCoverage).catch((err) => setError(err.message));
   }, []);
 
   const executions = data?.executions;
@@ -35,6 +38,25 @@ export default function StatsPage() {
             <Line label="Neto observado" value={executions ? money(executions.netUsd) : "…"} />
             <Line label="Período" value={period(executions)} />
           </Stack>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent>
+          <Typography variant="h6" sx={{ mb: 0.6 }}>Catálogo</Typography>
+          <Typography color="text.secondary" sx={{ mb: 1 }}>{coverage?.note || "Leyendo el catálogo."}</Typography>
+          <Stack spacing={0.4}>
+            {(coverage?.timeframes || []).map((item) => (
+              <Typography key={item.code}>{item.label} · {item.code}: {item.bars} {item.bars === 1 ? "vela guardada" : "velas guardadas"}</Typography>
+            ))}
+            {(coverage?.indicators || []).map((item) => (
+              <Typography key={item.id}>
+                {item.name}: {item.observed == null ? "sin código de datos" : `${item.observed} ${item.observed === 1 ? "lectura observada" : "lecturas observadas"}`}
+              </Typography>
+            ))}
+          </Stack>
+          <Typography component={Link} href="/catalogo" color="primary" sx={{ display: "inline-block", mt: 1 }}>
+            Editar el catálogo
+          </Typography>
         </CardContent>
       </Card>
       <Card>

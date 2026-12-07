@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import Chip from "@mui/material/Chip";
 import NewsList from "../components/NewsList";
+import PlanGroup from "../components/PlanGroup";
 import StatusChip from "../components/StatusChip";
 import { api, money, percent } from "../lib/api";
 import { principalNews, quoteColor, signed, timeLabel, whenLabel } from "../lib/market-brief";
@@ -117,7 +118,7 @@ export default function HomePage() {
   }
 
   function toggleRule(rule) {
-    const reviewedRuleIds = (sheet?.rules || [])
+    const reviewedRuleIds = sheetItems(sheet?.rules)
       .filter((item) => (item.id === rule.id ? !item.reviewed : item.reviewed))
       .map((item) => item.id);
     saveReview({ reviewedRuleIds });
@@ -166,18 +167,28 @@ export default function HomePage() {
               Repasa tus reglas antes de la sesión. Marcarlas no autoriza una entrada.
             </Typography>
             {sheet?.rules?.length ? (
-              <Stack spacing={1}>
+              <Stack>
                 {rulesByKind(sheet.rules).map((group) => (
-                  <Stack key={group.id} spacing={0.2}>
-                    <Typography sx={{ fontWeight: 700 }}>{group.label}</Typography>
+                  <PlanGroup key={group.id} title={group.label} detail={groupDetail(group.rules)}>
+                    <Stack spacing={0.2}>
                     {group.rules.map((rule) => (
-                      <FormControlLabel
-                        key={rule.id}
-                        control={<Checkbox checked={rule.reviewed} disabled={saving} onChange={() => toggleRule(rule)} />}
-                        label={rule.text}
-                      />
+                      <Stack key={rule.id} spacing={0.2}>
+                        <FormControlLabel
+                          control={<Checkbox checked={rule.reviewed} disabled={saving} onChange={() => toggleRule(rule)} />}
+                          label={rule.text}
+                        />
+                        {(rule.parameters || []).map((parameter) => (
+                          <FormControlLabel
+                            key={parameter.id}
+                            sx={{ pl: 3 }}
+                            control={<Checkbox checked={parameter.reviewed} disabled={saving} onChange={() => toggleRule(parameter)} />}
+                            label={`Parámetro · ${parameter.text}`}
+                          />
+                        ))}
+                      </Stack>
                     ))}
-                  </Stack>
+                    </Stack>
+                  </PlanGroup>
                 ))}
                 <TextField
                   label="Nota de hoy"
@@ -372,6 +383,16 @@ const RULE_KINDS = [
   { id: "EXIT", label: "Salida" },
   { id: "RISK", label: "Riesgo" },
 ];
+
+function sheetItems(rules) {
+  return (rules || []).flatMap((rule) => [rule, ...(rule.parameters || [])]);
+}
+
+function groupDetail(rules) {
+  const items = rules.flatMap((rule) => [rule, ...(rule.parameters || [])]);
+  const done = items.filter((item) => item.reviewed).length;
+  return `${done}/${items.length}`;
+}
 
 function rulesByKind(rules) {
   return RULE_KINDS.map((kind) => ({

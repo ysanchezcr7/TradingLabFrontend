@@ -9,8 +9,12 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { ImageOff, ImagePlus, Info, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import IconTip, { Tip } from "../../components/IconTip";
+import PlanGroup from "../../components/PlanGroup";
 import { api, apiBlob, apiForm } from "../../lib/api";
 
 const KIND_ORDER = ["ROUTINE", "ANALYSIS", "ENTRY", "EXIT", "RISK"];
@@ -21,6 +25,27 @@ const KIND_LABEL = {
   EXIT: "Salida",
   RISK: "Riesgo",
 };
+
+function groupDetail(rules, checked) {
+  const ids = rules.flatMap((rule) => [rule.id, ...(rule.parameters || []).map((item) => item.id)]);
+  const done = ids.filter((id) => checked.includes(id)).length;
+  return `${done}/${ids.length}`;
+}
+
+function fulfilledIds(rules) {
+  return (rules || []).flatMap((rule) => [
+    ...(rule.fulfilled ? [rule.id] : []),
+    ...(rule.parameters || []).filter((item) => item.fulfilled).map((item) => item.id),
+  ]);
+}
+
+function paintRule(rules, updated) {
+  return (rules || []).map((item) => (
+    item.id === updated.id
+      ? { ...item, hasImage: updated.hasImage, imageVersion: updated.imageVersion }
+      : { ...item, parameters: paintRule(item.parameters, updated) }
+  ));
+}
 
 function dayTitle(iso) {
   const [year, month, day] = iso.split("-").map(Number);
@@ -67,6 +92,8 @@ export default function AgendaPage() {
   const [agenda, setAgenda] = useState(null);
   const [note, setNote] = useState("");
   const [checked, setChecked] = useState([]);
+  const [times, setTimes] = useState([]);
+  const [indicators, setIndicators] = useState([]);
   const [error, setError] = useState("");
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,7 +102,9 @@ export default function AgendaPage() {
     const data = await api(date ? `/plan/agenda?date=${date}` : "/plan/agenda");
     setAgenda(data);
     setNote(data.note || "");
-    setChecked(data.rules.filter((rule) => rule.fulfilled).map((rule) => rule.id));
+    setChecked(fulfilledIds(data.rules));
+    setTimes((data.catalog?.timeframes || []).filter((item) => item.used).map((item) => item.code));
+    setIndicators((data.catalog?.indicators || []).filter((item) => item.used).map((item) => item.id));
     return data;
   }
 
@@ -86,7 +115,9 @@ export default function AgendaPage() {
         if (!active) return;
         setAgenda(data);
         setNote(data.note || "");
-        setChecked(data.rules.filter((rule) => rule.fulfilled).map((rule) => rule.id));
+        setChecked(fulfilledIds(data.rules));
+        setTimes((data.catalog?.timeframes || []).filter((item) => item.used).map((item) => item.code));
+        setIndicators((data.catalog?.indicators || []).filter((item) => item.used).map((item) => item.id));
       })
       .catch((err) => {
         if (active) setError(err.message);
@@ -100,6 +131,10 @@ export default function AgendaPage() {
     setChecked((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   }
 
+  function toggleList(setter, id) {
+    setter((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  }
+
   async function save() {
     setBusy(true);
     setError("");
@@ -107,11 +142,13 @@ export default function AgendaPage() {
     try {
       const data = await api("/plan/agenda", {
         method: "PUT",
-        body: JSON.stringify({ sessionDate: agenda.sessionDate, note, fulfilledRuleIds: checked }),
+        body: JSON.stringify({ sessionDate: agenda.sessionDate, note, fulfilledRuleIds: checked, timeframeCodes: times, indicatorIds: indicators }),
       });
       setAgenda(data);
       setNote(data.note || "");
-      setChecked(data.rules.filter((rule) => rule.fulfilled).map((rule) => rule.id));
+      setChecked(fulfilledIds(data.rules));
+      setTimes((data.catalog?.timeframes || []).filter((item) => item.used).map((item) => item.code));
+      setIndicators((data.catalog?.indicators || []).filter((item) => item.used).map((item) => item.id));
       setReply("Análisis guardado.");
     } catch (err) {
       setError(err.message);
@@ -144,7 +181,7 @@ export default function AgendaPage() {
       const updated = await apiForm(`/plan/rules/${rule.id}/image`, form);
       setAgenda((current) => ({
         ...current,
-        rules: current.rules.map((item) => (item.id === rule.id ? { ...item, ...updated, fulfilled: item.fulfilled } : item)),
+        rules: paintRule(current.rules, updated),
       }));
       setReply("Imagen de referencia guardada.");
     } catch (err) {
@@ -159,7 +196,7 @@ export default function AgendaPage() {
       const updated = await api(`/plan/rules/${rule.id}/image`, { method: "DELETE" });
       setAgenda((current) => ({
         ...current,
-        rules: current.rules.map((item) => (item.id === rule.id ? { ...item, ...updated, fulfilled: item.fulfilled } : item)),
+        rules: paintRule(current.rules, updated),
       }));
     } catch (err) {
       setError(err.message);
@@ -204,26 +241,81 @@ export default function AgendaPage() {
                 fullWidth
                 helperText="Escribe lo que viste hoy. Guardar no elige una operación."
               />
+              <Typography variant="subtitle2">Temporalidades del catálogo</Typography>
+              <Stack>
+                {(agenda.catalog?.timeframes || []).map((item) => (
+                  <FormControlLabel
+                    key={item.code}
+                    control={<Checkbox checked={times.includes(item.code)} onChange={() => toggleList(setTimes, item.code)} />}
+                    label={`${item.label} · ${item.code}`}
+                  />
+                ))}
+              </Stack>
+              <Typography variant="subtitle2">Indicadores del catálogo</Typography>
+              <Stack>
+                {(agenda.catalog?.indicators || []).map((item) => (
+                  <FormControlLabel
+                    key={item.id}
+                    control={<Checkbox checked={indicators.includes(item.id)} onChange={() => toggleList(setIndicators, item.id)} />}
+                    label={item.name}
+                  />
+                ))}
+              </Stack>
               {!agenda.rules.length ? (
                 <Typography color="text.secondary">Todavía no hay reglas activas. Escríbelas en la bitácora y vuelve a esta agenda.</Typography>
               ) : null}
               {groups.map((group) => (
-                <Stack key={group.kind} spacing={1}>
-                  <Typography variant="subtitle2">{group.label}</Typography>
+                <PlanGroup key={group.kind} title={group.label} detail={groupDetail(group.rules, checked)}>
+                  <Stack spacing={1}>
                   {group.rules.map((rule) => (
                     <Paper key={rule.id} variant="outlined" sx={{ p: 1.5 }}>
-                      <FormControlLabel
-                        control={<Checkbox checked={checked.includes(rule.id)} onChange={() => toggle(rule.id)} />}
-                        label="Se cumplió"
-                      />
+                      <Tooltip title="Se cumplió">
+                        <Checkbox checked={checked.includes(rule.id)} onChange={() => toggle(rule.id)} aria-label="Se cumplió" />
+                      </Tooltip>
                       <Typography>{rule.text}</Typography>
+                      {(rule.parameters || []).length ? (
+                        <Stack spacing={1} sx={{ mt: 1, pl: { xs: 0, sm: 2 } }}>
+                          <Tip title="Parámetros de esta entrada. Marcar uno dice que se cumplió en el análisis. No autoriza la operación."><Info size={16} /></Tip>
+                          {rule.parameters.map((parameter) => (
+                            <Paper key={parameter.id} variant="outlined" sx={{ p: 1.2 }}>
+                              <Tooltip title="Se cumplió">
+                                <Checkbox checked={checked.includes(parameter.id)} onChange={() => toggle(parameter.id)} aria-label="Se cumplió" />
+                              </Tooltip>
+                              <Typography>{parameter.text}</Typography>
+                              <Stack spacing={1} sx={{ mt: 1 }}>
+                                {parameter.hasImage ? <RulePicture ruleId={parameter.id} imageVersion={parameter.imageVersion} /> : (
+                                  <Tip title="Sin imagen de referencia"><ImageOff size={18} /></Tip>
+                                )}
+                                <Stack direction="row" spacing={0.5}>
+                                  <IconTip title="Subir imagen" component="label" color="primary">
+                                    <ImagePlus size={18} />
+                                    <input
+                                      hidden
+                                      type="file"
+                                      accept="image/jpeg,image/png,image/webp,image/gif"
+                                      onChange={(event) => {
+                                        const file = event.target.files?.[0];
+                                        event.target.value = "";
+                                        upload(parameter, file);
+                                      }}
+                                    />
+                                  </IconTip>
+                                  {parameter.hasImage ? (
+                                    <IconTip title="Quitar imagen" onClick={() => clearImage(parameter)}><Trash2 size={18} /></IconTip>
+                                  ) : null}
+                                </Stack>
+                              </Stack>
+                            </Paper>
+                          ))}
+                        </Stack>
+                      ) : null}
                       <Stack spacing={1} sx={{ mt: 1 }}>
                         {rule.hasImage ? <RulePicture ruleId={rule.id} imageVersion={rule.imageVersion} /> : (
-                          <Typography variant="body2" color="text.secondary">Sin imagen de referencia.</Typography>
+                          <Tip title="Sin imagen de referencia"><ImageOff size={18} /></Tip>
                         )}
-                        <Stack direction="row" spacing={1}>
-                          <Button component="label" size="small" variant="outlined">
-                            Subir imagen
+                        <Stack direction="row" spacing={0.5}>
+                          <IconTip title="Subir imagen" component="label" color="primary">
+                            <ImagePlus size={18} />
                             <input
                               hidden
                               type="file"
@@ -234,15 +326,16 @@ export default function AgendaPage() {
                                 upload(rule, file);
                               }}
                             />
-                          </Button>
+                          </IconTip>
                           {rule.hasImage ? (
-                            <Button size="small" color="inherit" onClick={() => clearImage(rule)}>Quitar imagen</Button>
+                            <IconTip title="Quitar imagen" onClick={() => clearImage(rule)}><Trash2 size={18} /></IconTip>
                           ) : null}
                         </Stack>
                       </Stack>
                     </Paper>
                   ))}
-                </Stack>
+                  </Stack>
+                </PlanGroup>
               ))}
               {agenda.archived?.length ? (
                 <Stack spacing={1}>
@@ -254,7 +347,7 @@ export default function AgendaPage() {
                   ))}
                 </Stack>
               ) : null}
-              <Button variant="contained" onClick={save} disabled={busy}>Guardar análisis</Button>
+              <IconTip title="Guardar análisis" onClick={save} disabled={busy} color="primary"><Save size={18} /></IconTip>
             </Stack>
           )}
         </Paper>

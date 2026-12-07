@@ -11,22 +11,35 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 
-const TIMEFRAMES = ["2M", "5M", "15M", "30M", "1H", "2H", "4H", "D", "W"];
-
 export default function MarketPage() {
   const [context, setContext] = useState(null);
-  const [timeframe, setTimeframe] = useState("2M");
+  const [options, setOptions] = useState([]);
+  const [timeframe, setTimeframe] = useState("");
+  const [catalogReady, setCatalogReady] = useState(false);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     api("/market/context").then(setContext).catch((err) => setError(err.message));
+    api("/catalog")
+      .then((catalog) => {
+        const active = (catalog.timeframes || []).filter((item) => item.active);
+        setOptions(active);
+        setTimeframe((current) => (active.some((item) => item.code === current) ? current : active.find((item) => item.code === "2M")?.code || active[0]?.code || ""));
+        setCatalogReady(true);
+      })
+      .catch((err) => {
+        setError(err.message);
+        setCatalogReady(true);
+      });
   }, []);
 
   useEffect(() => {
+    if (!timeframe) return;
     api(`/market/bars?symbol=MNQ&timeframe=${timeframe}`)
       .then(setData)
       .catch((err) => setError(err.message));
@@ -44,12 +57,17 @@ export default function MarketPage() {
         <Chip label={`${context?.counts?.indicatorsNotExposed ?? 0} sin exponer`} variant="outlined" />
         {data?.gaps > 0 ? <Chip color="warning" label={`${data.gaps} huecos en ${timeframe}`} /> : null}
       </Stack>
-      <TextField select label="Temporalidad" value={timeframe} onChange={(event) => setTimeframe(event.target.value)} sx={{ maxWidth: 220 }}>
-        {TIMEFRAMES.map((item) => (
-          <MenuItem key={item} value={item}>{item}</MenuItem>
-        ))}
-      </TextField>
-      {data?.bars?.length ? (
+      {!catalogReady ? <Typography color="text.secondary">Leyendo el catálogo…</Typography> : null}
+      {catalogReady && timeframe ? (
+        <TextField select label="Temporalidad" value={timeframe} onChange={(event) => setTimeframe(event.target.value)} sx={{ maxWidth: 280 }}>
+          {options.map((item) => (
+            <MenuItem key={item.code} value={item.code}>{item.label} · {item.code}</MenuItem>
+          ))}
+        </TextField>
+      ) : null}
+      {catalogReady && !timeframe ? <Typography color="text.secondary">No hay temporalidades activas. Actívalas en el catálogo.</Typography> : null}
+      <ButtonLink />
+      {timeframe && data?.bars?.length ? (
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -81,9 +99,17 @@ export default function MarketPage() {
           </TableBody>
         </Table>
       ) : (
-        <Typography color="text.secondary">No hay velas de MNQ en {timeframe}.</Typography>
+        timeframe ? <Typography color="text.secondary">No hay velas de MNQ en {timeframe}.</Typography> : null
       )}
     </Stack>
+  );
+}
+
+function ButtonLink() {
+  return (
+    <Typography component={Link} href="/catalogo" color="primary">
+      Editar el catálogo
+    </Typography>
   );
 }
 
