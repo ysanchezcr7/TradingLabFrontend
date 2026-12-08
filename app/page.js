@@ -5,72 +5,30 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
-import Checkbox from "@mui/material/Checkbox";
-import FormControlLabel from "@mui/material/FormControlLabel";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { CalendarDays, CircleDashed, Hash, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import Chip from "@mui/material/Chip";
+import { useEffect, useState } from "react";
 import NewsList from "../components/NewsList";
-import PlanGroup from "../components/PlanGroup";
-import StatusChip from "../components/StatusChip";
-import { api, money, percent } from "../lib/api";
+import { api, money } from "../lib/api";
 import { principalNews, quoteColor, signed, timeLabel, whenLabel } from "../lib/market-brief";
 
-const OUTCOMES = [
-  { id: "POSITIVE", label: "Positiva" },
-  { id: "NEGATIVE", label: "Negativa" },
-  { id: "BREAKEVEN_UNKNOWN", label: "Break even sin clasificar" },
-];
-
-const ACCOUNT_TYPES = [
-  { id: "SIM", label: "Simulación" },
-  { id: "FUNDED", label: "Fondeo" },
-  { id: "PERSONAL", label: "Dinero real" },
-  { id: "DEMO", label: "Demo" },
-];
-
 export default function HomePage() {
-  const [account, setAccount] = useState(null);
-  const [journal, setJournal] = useState(null);
-  const [market, setMarket] = useState(null);
-  const [risk, setRisk] = useState(null);
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [loss, setLoss] = useState("");
-  const [exposure, setExposure] = useState("");
-  const [sheet, setSheet] = useState(null);
-  const [dayNote, setDayNote] = useState("");
   const [brief, setBrief] = useState(null);
+  const [stats, setStats] = useState(null);
   const [newsRefreshing, setNewsRefreshing] = useState(false);
   const [newsReply, setNewsReply] = useState(null);
 
-  const load = useCallback(async () => {
-    const [active, today, context, plan, marketBrief] = await Promise.all([
-      api("/accounts/active"),
-      api("/journal/today"),
-      api("/market/context"),
-      api("/plan/today"),
-      api("/market/brief"),
-    ]);
-    setBrief(marketBrief);
-    setSheet(plan);
-    setDayNote(plan?.note || "");
-    setAccount(active);
-    setJournal(today);
-    setMarket(context);
-    setLoss(today?.realizedLoss ?? "");
-    setExposure(today?.openExposure ?? "");
-    if (active?.id) {
-      setRisk(await api(`/accounts/${active.id}/risk`));
-    }
-  }, []);
-
   useEffect(() => {
-    load().catch((err) => setError(err.message || "No se pudo conectar con la API."));
-  }, [load]);
+    api("/market/brief")
+      .then(setBrief)
+      .catch((err) => setError(err.message || "No se pudo conectar con la API."));
+    api("/analytics")
+      .then(setStats)
+      .catch((err) => setError(err.message || "No se pudo leer el resultado."));
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -102,125 +60,35 @@ export default function HomePage() {
     }
   }
 
-  async function saveReview(body) {
-    if (saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      const next = await api("/plan/today", { method: "PATCH", body: JSON.stringify(body) });
-      setSheet(next);
-      setDayNote(next.note || "");
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function toggleRule(rule) {
-    const reviewedRuleIds = sheetItems(sheet?.rules)
-      .filter((item) => (item.id === rule.id ? !item.reviewed : item.reviewed))
-      .map((item) => item.id);
-    saveReview({ reviewedRuleIds });
-  }
-
-  async function patch(body) {
-    if (saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      const next = await api("/journal/today", { method: "PATCH", body: JSON.stringify(body) });
-      setJournal(next);
-      setLoss(next.realizedLoss ?? "");
-      setExposure(next.openExposure ?? "");
-      if (account?.id) setRisk(await api(`/accounts/${account.id}/risk`));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
+  const executions = stats?.executions;
+  const months = executions?.months || [];
+  const currentMonth = months[months.length - 1];
 
   return (
     <Stack spacing={2}>
-      <Alert severity="info">
-        El día se resume aquí. Antes de operar, repasa la hoja del Trading Plan. Las reglas y las operaciones se escriben en la bitácora. No se envían órdenes.
-      </Alert>
       {error ? <Alert severity="error">{error}</Alert> : null}
-      {market ? (
-        <Alert severity="warning">
-          Conexión de datos: desconocida. {market.note}
-        </Alert>
-      ) : null}
 
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: "1fr" }}>
-        <Card>
-          <CardContent>
-            <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1, flexWrap: "wrap" }}>
-              <Typography variant="h6">Hoja del Trading Plan</Typography>
-              {sheet?.rules?.length ? (
-                <Chip size="small" color={sheet.complete ? "success" : "warning"} label={sheet.complete ? "Revisión de hoy hecha" : `Pendiente · faltan ${sheet.pendingCount}`} />
-              ) : null}
-            </Stack>
-            <Typography color="text.secondary" sx={{ mb: 1 }}>
-              {sheet ? `${sheet.sessionDate} · ${sheet.timezone}. ` : ""}
-              Repasa tus reglas antes de la sesión. Marcarlas no autoriza una entrada.
-            </Typography>
-            {sheet?.rules?.length ? (
-              <Stack>
-                {rulesByKind(sheet.rules).map((group) => (
-                  <PlanGroup key={group.id} title={group.label} detail={groupDetail(group.rules)}>
-                    <Stack spacing={0.2}>
-                    {group.rules.map((rule) => (
-                      <Stack key={rule.id} spacing={0.2}>
-                        <FormControlLabel
-                          control={<Checkbox checked={rule.reviewed} disabled={saving} onChange={() => toggleRule(rule)} />}
-                          label={rule.text}
-                        />
-                        {(rule.parameters || []).map((parameter) => (
-                          <FormControlLabel
-                            key={parameter.id}
-                            sx={{ pl: 3 }}
-                            control={<Checkbox checked={parameter.reviewed} disabled={saving} onChange={() => toggleRule(parameter)} />}
-                            label={`Parámetro · ${parameter.text}`}
-                          />
-                        ))}
-                      </Stack>
-                    ))}
-                    </Stack>
-                  </PlanGroup>
-                ))}
-                <TextField
-                  label="Nota de hoy"
-                  value={dayNote}
-                  onChange={(event) => setDayNote(event.target.value)}
-                  fullWidth
-                  size="small"
-                  sx={{ mt: 1 }}
-                  helperText="Lo escribes tú. No es una señal."
-                />
-                <Button variant="contained" disabled={saving} onClick={() => saveReview({ note: dayNote })} sx={{ alignSelf: "flex-start" }}>
-                  Guardar nota
-                </Button>
-                <Typography sx={{ fontWeight: 700, mt: 0.6 }}>Seguimiento</Typography>
-                <Typography color="text.secondary">
-                  Hoy {sheet.sessionDate}: {sheet.complete ? "chequeado" : `incompleto, ${sheet.reviewedCount} de ${sheet.rules.length}`}. El registro solo dice que marcaste la hoja.
-                </Typography>
-                {(sheet.history || []).filter((day) => day.sessionDate !== sheet.sessionDate).map((day) => (
-                  <Typography key={day.sessionDate}>
-                    {day.sessionDate} · {day.checked ? "Chequeado" : "Incompleto"} · {day.reviewedCount} de {day.ruleCount}
-                  </Typography>
-                ))}
-              </Stack>
-            ) : (
-              <Typography color="text.secondary">Escribe primero tus reglas en la bitácora. La hoja del día sale de ellas.</Typography>
-            )}
-            <Button component={Link} href="/bitacora" variant="outlined" sx={{ alignSelf: "flex-start", mt: 1.2 }}>
-              Editar el plan
-            </Button>
-          </CardContent>
-        </Card>
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(3, 1fr)" } }}>
+        <Stat icon={Wallet} label="Resultado" value={resultText(executions?.netUsd)} color={resultColor(executions?.netUsd)} hint={executions?.netUsd == null ? "Sin PnL guardado" : "PnL observado"} />
+        <Stat icon={CalendarDays} label="Este mes" value={resultText(currentMonth?.netUsd)} color={resultColor(currentMonth?.netUsd)} hint={currentMonth ? (currentMonth.observed ? currentMonth.label : `${currentMonth.label} · sin PnL`) : "Mes en curso"} />
+        <Stat icon={Hash} label="Operaciones" value={executions ? String(executions.n) : "…"} hint={executions ? `${executions.pnlObserved} con resultado` : "Leyendo"} />
+        <Stat icon={TrendingUp} label="Positivas" value={executions ? String(executions.positiveNet) : "…"} color="success.main" hint="Resultado mayor que cero" />
+        <Stat icon={TrendingDown} label="Negativas" value={executions ? String(executions.negativeNet) : "…"} color="error.main" hint="Resultado menor que cero" />
+        <Stat icon={CircleDashed} label="Sin resultado" value={executions ? String(executions.pnlUnknown) : "…"} hint="Todavía no tienen PnL" />
       </Box>
+
+      <Card>
+        <CardContent>
+          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, mb: 1 }}>
+            <Typography variant="h6">Resultado por mes</Typography>
+            <Button component={Link} href="/estadisticas" size="small">Ver la muestra</Button>
+          </Stack>
+          <Typography color="text.secondary" sx={{ mb: 1.5 }}>
+            Cada barra suma el PnL que ya guardaste. Un mes vacío no es un cero del mercado.
+          </Typography>
+          <MonthChart months={months} />
+        </CardContent>
+      </Card>
 
       <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "0.8fr 1.2fr" } }}>
         <Card>
@@ -249,8 +117,8 @@ export default function HomePage() {
               <Typography component="a" href={INVESTING_URL} target="_blank" rel="noreferrer" color="primary">
                 Investing · volatilidad Nasdaq 100
               </Typography>
-              <Typography component="a" href={TRADINGVIEW_URL} target="_blank" rel="noreferrer" color="primary">
-                TradingView · mercado Nasdaq 100
+              <Typography component="a" href={FINVIZ_URL} target="_blank" rel="noreferrer" color="primary">
+                Finviz · mercado Nasdaq 100
               </Typography>
             </Stack>
           </CardContent>
@@ -282,129 +150,64 @@ export default function HomePage() {
           </CardContent>
         </Card>
       </Box>
-
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "1fr 1fr" } }}>
-        <Card>
-          <CardContent>
-            <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1, flexWrap: "wrap" }}>
-              <Typography variant="h6">Tu cuenta</Typography>
-              {account?.isSynthetic ? <Chip size="small" label="Referencia" color="info" sx={{ fontWeight: 700 }} /> : null}
-              {account ? <Chip size="small" label={typeLabel(account.type)} /> : null}
-            </Stack>
-            {account ? (
-              <Stack spacing={0.6}>
-                <Typography sx={{ fontWeight: 700 }}>{account.name}</Typography>
-                <Typography color="text.secondary">{account.provider || "Sin firma o bróker"}</Typography>
-                <Typography>Base {money(account.baseAmount)} · riesgo {percent(account.riskPercent)}</Typography>
-                <Typography>Tope por trade {money(account.maxLossPerTrade)} · pérdida diaria {money(account.maxDailyLoss)}</Typography>
-                <Typography>Objetivo {money(account.dailyProfitTarget)} · saldo nominal {money(account.nominalBalance)} (no se usa)</Typography>
-                <Typography color="text.secondary">
-                  Zona {account.timezone}. {account.drawdownLimit ? `Drawdown ${money(account.drawdownUsed)} de ${money(account.drawdownLimit)}.` : "Drawdown no configurado."}
-                </Typography>
-                <Button component={Link} href="/perfil" variant="outlined" sx={{ alignSelf: "flex-start", mt: 0.6 }}>
-                  Editar en el perfil
-                </Button>
-              </Stack>
-            ) : (
-              <Typography color="text.secondary">No hay cuenta activa.</Typography>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent>
-            <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1, flexWrap: "wrap" }}>
-              <Typography variant="h6">Límites de hoy</Typography>
-              {risk ? <StatusChip status={risk.status} /> : null}
-              {journal?.evaluation ? <StatusChip status={journal.evaluation.status} /> : null}
-            </Stack>
-            {risk ? (
-              <Stack spacing={0.6}>
-                <Typography>Base × porcentaje: {money(risk.components.basePercent.amount)}</Typography>
-                <Typography>Tope por trade: {money(risk.components.maxLossPerTrade.amount)}</Typography>
-                <Typography>Presupuesto diario restante: {money(risk.components.remainingDaily.amount)}</Typography>
-                <Typography>
-                  Drawdown: {risk.components.drawdownMargin.applicable ? money(risk.components.drawdownMargin.amount) : "No configurado"}
-                </Typography>
-                <Typography>Riesgo permitido: {money(risk.allowedRisk)}</Typography>
-                {risk.reasons.map((reason) => (
-                  <Typography key={reason} color="text.secondary">{reason}</Typography>
-                ))}
-                {risk.notes.map((note) => (
-                  <Typography key={note} color="text.secondary">{note}</Typography>
-                ))}
-              </Stack>
-            ) : (
-              <Typography color="text.secondary">Los límites aparecen cuando la API responde.</Typography>
-            )}
-          </CardContent>
-        </Card>
-      </Box>
-
-      <Card>
-        <CardContent>
-          <Typography variant="h6" sx={{ mb: 1 }}>Resultados de la jornada</Typography>
-          <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-            {journal ? `${journal.sessionDate} · ${journal.timezone}` : "Sin jornada"}
-            {journal ? ` · ${journal.evaluation.tradeCount} ${journal.evaluation.tradeCount === 1 ? "registro" : "registros"}` : ""}
-          </Typography>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", mb: 1.5 }}>
-            {OUTCOMES.map((outcome) => (
-              <Button key={outcome.id} variant="outlined" disabled={saving} onClick={() => patch({ recordOutcome: outcome.id })}>
-                {outcome.label}
-              </Button>
-            ))}
-            <Button color="inherit" onClick={() => patch({ clearTrades: true })}>Limpiar</Button>
-          </Stack>
-          <Typography sx={{ mb: 1.5 }}>
-            {(journal?.trades || []).map((trade, index) => `${index + 1}. ${labelOutcome(trade)}`).join(" · ") || "Sin resultados registrados."}
-          </Typography>
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.2}>
-            <TextField label="Pérdida realizada USD" value={loss} onChange={(event) => setLoss(event.target.value)} size="small" />
-            <TextField label="Exposición abierta USD" value={exposure} onChange={(event) => setExposure(event.target.value)} size="small" />
-            <Button variant="contained" onClick={() => patch({ realizedLoss: loss === "" ? null : loss, openExposure: exposure === "" ? null : exposure })}>
-              Guardar importes
-            </Button>
-            <Button onClick={() => patch({ realizedLoss: "0.00", openExposure: "0.00" })}>Aún en cero</Button>
-          </Stack>
-        </CardContent>
-      </Card>
     </Stack>
   );
 }
 
+function Stat({ icon: Icon, label, value, hint, color = "text.primary" }) {
+  return (
+    <Card>
+      <CardContent>
+        <Stack direction="row" spacing={0.8} sx={{ alignItems: "center", mb: 0.6 }}>
+          <Icon size={16} />
+          <Typography color="text.secondary">{label}</Typography>
+        </Stack>
+        <Typography sx={{ fontSize: "1.7rem", fontWeight: 800, lineHeight: 1.1, color }}>{value}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.6 }}>{hint}</Typography>
+      </CardContent>
+    </Card>
+  );
+}
+
+function MonthChart({ months }) {
+  if (!months.length) return <Typography color="text.secondary">Leyendo los meses.</Typography>;
+  const amounts = months.map((month) => (month.netUsd == null ? 0 : Math.abs(Number(month.netUsd))));
+  const peak = Math.max(1, ...amounts);
+  return (
+    <Stack direction="row" spacing={1} sx={{ alignItems: "flex-end", minHeight: 160 }}>
+      {months.map((month) => {
+        const amount = month.netUsd == null ? 0 : Number(month.netUsd);
+        const height = Math.max(4, Math.round((Math.abs(amount) / peak) * 112));
+        return (
+          <Stack key={month.key} sx={{ flex: 1, alignItems: "center", justifyContent: "flex-end", minWidth: 0 }}>
+            <Typography variant="caption" sx={{ mb: 0.4 }}>{month.netUsd == null ? "—" : money(month.netUsd)}</Typography>
+            <Box
+              sx={{
+                width: "70%",
+                maxWidth: 36,
+                height: month.observed ? height : 4,
+                borderRadius: 1,
+                bgcolor: amount < 0 ? "error.main" : "success.main",
+                opacity: month.observed ? 1 : 0.35,
+              }}
+            />
+            <Typography variant="caption" sx={{ mt: 0.5 }}>{month.label}</Typography>
+          </Stack>
+        );
+      })}
+    </Stack>
+  );
+}
+
+function resultText(value) {
+  if (value == null) return "$0.00";
+  return money(value);
+}
+
+function resultColor(value) {
+  if (value == null || Number(value) === 0) return "text.primary";
+  return Number(value) < 0 ? "error.main" : "success.main";
+}
+
 const INVESTING_URL = "https://es.investing.com/indices/cboe-nasdaq-100-voltility";
-const TRADINGVIEW_URL = "https://www.tradingview.com/heatmap/stock/#{\"dataSource\":\"NASDAQ100\",\"blockColor\":\"change\",\"blockSize\":\"market_cap_basic\",\"grouping\":\"sector\"}";
-
-const RULE_KINDS = [
-  { id: "ROUTINE", label: "Rutina" },
-  { id: "ANALYSIS", label: "Análisis" },
-  { id: "ENTRY", label: "Entrada" },
-  { id: "EXIT", label: "Salida" },
-  { id: "RISK", label: "Riesgo" },
-];
-
-function sheetItems(rules) {
-  return (rules || []).flatMap((rule) => [rule, ...(rule.parameters || [])]);
-}
-
-function groupDetail(rules) {
-  const items = rules.flatMap((rule) => [rule, ...(rule.parameters || [])]);
-  const done = items.filter((item) => item.reviewed).length;
-  return `${done}/${items.length}`;
-}
-
-function rulesByKind(rules) {
-  return RULE_KINDS.map((kind) => ({
-    ...kind,
-    rules: (rules || []).filter((rule) => (rule.kind || "ANALYSIS") === kind.id),
-  })).filter((group) => group.rules.length);
-}
-
-function labelOutcome(outcome) {
-  return OUTCOMES.find((item) => item.id === outcome)?.label || outcome;
-}
-
-function typeLabel(type) {
-  return ACCOUNT_TYPES.find((item) => item.id === type)?.label || type;
-}
+const FINVIZ_URL = "https://finviz.com/map?t=sec_ndx";
