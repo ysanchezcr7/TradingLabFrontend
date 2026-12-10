@@ -14,7 +14,7 @@ import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import Alert from "@mui/material/Alert";
-import { Cable, CalendarDays, ChartColumn, LayoutDashboard, Library, LineChart, LogOut, Menu, Moon, Newspaper, NotebookPen, Sun, UserRound, Users } from "lucide-react";
+import { Cable, ChartColumn, LayoutDashboard, Library, LineChart, LogOut, Menu, Moon, Newspaper, NotebookPen, Receipt, Sun, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -41,7 +41,7 @@ const ICONS = {
   "/mercado": LineChart,
   "/conexion": Cable,
   "/bitacora": NotebookPen,
-  "/agenda": CalendarDays,
+  "/ordenes": Receipt,
   "/estadisticas": ChartColumn,
   "/usuarios": Users,
 };

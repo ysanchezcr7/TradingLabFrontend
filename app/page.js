@@ -18,6 +18,7 @@ export default function HomePage() {
   const [error, setError] = useState("");
   const [brief, setBrief] = useState(null);
   const [stats, setStats] = useState(null);
+  const [account, setAccount] = useState(null);
   const [newsRefreshing, setNewsRefreshing] = useState(false);
   const [newsReply, setNewsReply] = useState(null);
 
@@ -28,6 +29,9 @@ export default function HomePage() {
     api("/analytics")
       .then(setStats)
       .catch((err) => setError(err.message || "No se pudo leer el resultado."));
+    api("/accounts/active")
+      .then(setAccount)
+      .catch(() => setAccount(null));
   }, []);
 
   useEffect(() => {
@@ -63,10 +67,31 @@ export default function HomePage() {
   const executions = stats?.executions;
   const months = executions?.months || [];
   const currentMonth = months[months.length - 1];
+  const book = stats?.accountBook;
 
   return (
     <Stack spacing={2}>
       {error ? <Alert severity="error">{error}</Alert> : null}
+
+      <Card>
+        <CardContent>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between", mb: 0.6 }}>
+            <Typography variant="h6">{account?.name || "Cuenta"}</Typography>
+            <Button component={Link} href="/perfil" size="small">Editar cuenta</Button>
+            <Button component={Link} href="/ordenes" size="small">Órdenes</Button>
+          </Stack>
+          <Typography color="text.secondary" sx={{ mb: 1.5 }}>
+            {account ? `${typeLabel(account.type)}${account.provider ? ` · ${account.provider}` : ""}` : "No hay cuenta activa."}
+            {" "}Las operaciones llegan de NinjaTrader. Si cambias de empresa, el historial se queda en esta cuenta.
+          </Typography>
+          <Box sx={{ display: "grid", gap: 1.2, gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4, 1fr)" }, mb: 1.5 }}>
+            <Mini label="Saldo" value={book?.balanceUsd ? money(book.balanceUsd) : "—"} hint={book?.netUsd ? `PnL ${money(book.netUsd)} sobre el saldo nominal` : "Escribe el saldo nominal en el perfil"} />
+            <Mini label="Drawdown" value={account?.drawdownLimit ? money(account.drawdownLimit) : "Sin límite"} hint="El límite que guardaste" />
+            <Mini label="Pérdida diaria" value={account?.maxDailyLoss ? money(account.maxDailyLoss) : "Sin límite"} hint="El límite que guardaste" />
+            <Mini label="Días operados" value={book ? String(book.tradingDays) : "…"} hint={book?.highestDay ? `Día mayor ${book.highestDay.date} · ${money(book.highestDay.netUsd)}` : "Sin resultado por día"} />
+          </Box>
+        </CardContent>
+      </Card>
 
       <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(3, 1fr)" } }}>
         <Stat icon={Wallet} label="Resultado" value={resultText(executions?.netUsd)} color={resultColor(executions?.netUsd)} hint={executions?.netUsd == null ? "Sin PnL guardado" : "PnL observado"} />
@@ -152,6 +177,20 @@ export default function HomePage() {
       </Box>
     </Stack>
   );
+}
+
+function Mini({ label, value, hint }) {
+  return (
+    <Stack spacing={0.2}>
+      <Typography variant="body2" color="text.secondary">{label}</Typography>
+      <Typography sx={{ fontWeight: 800 }}>{value}</Typography>
+      <Typography variant="caption" color="text.secondary">{hint}</Typography>
+    </Stack>
+  );
+}
+
+function typeLabel(type) {
+  return { SIM: "Simulación", FUNDED: "Fondeo", PERSONAL: "Dinero real", DEMO: "Demo" }[type] || type;
 }
 
 function Stat({ icon: Icon, label, value, hint, color = "text.primary" }) {
