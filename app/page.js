@@ -2,17 +2,17 @@
 
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { CalendarDays, CircleDashed, Hash, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { Bell, Bot, CalendarDays, ChartColumn, CircleDashed, ExternalLink, Hash, Info, Map, Pencil, Receipt, RefreshCw, Send, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import IconTip from "../components/IconTip";
 import NewsList from "../components/NewsList";
 import { api, money } from "../lib/api";
-import { principalNews, quoteColor, signed, timeLabel, whenLabel } from "../lib/market-brief";
+import { nextRelease, quoteColor, signed, timeLabel, whenLabel } from "../lib/market-brief";
 
 export default function HomePage() {
   const [error, setError] = useState("");
@@ -21,8 +21,17 @@ export default function HomePage() {
   const [account, setAccount] = useState(null);
   const [newsRefreshing, setNewsRefreshing] = useState(false);
   const [newsReply, setNewsReply] = useState(null);
+  const [telegramReady, setTelegramReady] = useState(false);
+  const [admin, setAdmin] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
+    api("/auth/me")
+      .then((me) => setAdmin(me.role === "ADMIN"))
+      .catch(() => setAdmin(false));
+    api("/market/alerts")
+      .then((status) => setTelegramReady(Boolean(status?.configured)))
+      .catch(() => setTelegramReady(false));
     api("/market/brief")
       .then(setBrief)
       .catch((err) => setError(err.message || "No se pudo conectar con la API."));
@@ -45,6 +54,11 @@ export default function HomePage() {
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   async function refreshNews() {
     setNewsRefreshing(true);
     setNewsReply(null);
@@ -64,26 +78,125 @@ export default function HomePage() {
     }
   }
 
+  async function sendNotice() {
+    setNewsReply(null);
+    try {
+      const result = await api("/market/notify", { method: "POST", body: JSON.stringify({}) });
+      setTelegramReady(true);
+      setNewsReply({
+        ok: true,
+        text: result?.count > 1
+          ? `Aviso enviado al grupo de Telegram. ${result.count} noticias de esa hora.`
+          : "Aviso enviado al grupo de Telegram.",
+      });
+    } catch (err) {
+      setNewsReply({ ok: false, text: err.message });
+    }
+  }
+
   const executions = stats?.executions;
   const months = executions?.months || [];
   const currentMonth = months[months.length - 1];
   const book = stats?.accountBook;
+  const coming = nextRelease(brief?.news?.items, now);
 
   return (
     <Stack spacing={2}>
       {error ? <Alert severity="error">{error}</Alert> : null}
 
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "0.8fr 1.2fr" } }}>
+        <Card>
+          <CardContent>
+            <Typography variant="h6" sx={{ mb: 1 }}>Volatilidad</Typography>
+            <Stack direction="row" spacing={0.3} sx={{ alignItems: "center" }}>
+              <Typography sx={{ fontWeight: 700 }}>Nasdaq 100 · VXN</Typography>
+              {brief?.volatility?.note ? (
+                <IconTip title={brief.volatility.note}>
+                  <Info size={16} />
+                </IconTip>
+              ) : null}
+            </Stack>
+            {brief?.volatility?.reading ? (
+              <Stack spacing={0.2}>
+                <Typography sx={{ fontSize: "2.15rem", fontWeight: 800, lineHeight: 1.1, color: quoteColor(brief.volatility.reading.change) }}>
+                  {brief.volatility.reading.price}
+                </Typography>
+                {brief.volatility.reading.change ? (
+                  <Typography sx={{ fontWeight: 700, color: quoteColor(brief.volatility.reading.change) }}>
+                    {signed(brief.volatility.reading.change)} ({signed(brief.volatility.reading.changePercent)}%)
+                  </Typography>
+                ) : null}
+                {brief.volatility.reading.asOf ? (
+                  <Typography color="text.secondary">Última impresión {whenLabel(brief.volatility.reading.asOf)}</Typography>
+                ) : null}
+              </Stack>
+            ) : (
+              <Typography color="text.secondary">{brief ? brief.volatility?.error || "Sin lectura." : "Leyendo la cotización."}</Typography>
+            )}
+            <Stack direction="row" spacing={0.4} sx={{ mt: 1.2 }}>
+              <IconTip title="Investing · volatilidad Nasdaq 100" component="a" href={INVESTING_URL} target="_blank" rel="noreferrer">
+                <ExternalLink size={16} />
+              </IconTip>
+              <IconTip title="Finviz · mercado Nasdaq 100" component="a" href={FINVIZ_URL} target="_blank" rel="noreferrer">
+                <Map size={16} />
+              </IconTip>
+            </Stack>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <Stack direction="row" spacing={0.2} sx={{ alignItems: "center", mb: 1 }}>
+              <Typography variant="h6">Por salir</Typography>
+              <IconTip title={telegramReady
+                ? "El aviso sale al grupo de Telegram. Quince minutos antes se manda solo, con el servidor encendido. No es una señal."
+                : "El aviso sale al grupo de Telegram. El bot todavía no está conectado. No es una señal."}>
+                <Info size={16} />
+              </IconTip>
+              <IconTip title={newsRefreshing ? "Actualizando" : "Actualizar"} onClick={refreshNews} disabled={newsRefreshing}>
+                <RefreshCw size={16} />
+              </IconTip>
+              <IconTip title="Avisar ahora" color="primary" onClick={sendNotice} disabled={!coming.length}>
+                <Send size={16} />
+              </IconTip>
+              {admin ? (
+                <IconTip title="Configurar el bot" component={Link} href="/usuarios?panel=telegram">
+                  <Bot size={16} />
+                </IconTip>
+              ) : null}
+              <IconTip title={brief?.news?.checkedAt ? `Ver todas. Leídas a las ${timeLabel(brief.news.checkedAt)}.` : "Ver todas"} component={Link} href="/noticias">
+                <Bell size={16} />
+              </IconTip>
+            </Stack>
+            {newsReply ? <Alert severity={newsReply.ok ? "success" : "warning"} sx={{ mb: 1 }}>{newsReply.text}</Alert> : null}
+            {brief?.news?.error ? <Typography color="text.secondary">{brief.news.error}</Typography> : null}
+            {coming.length ? (
+              <Box sx={{ mb: 1.2 }}>
+                <NewsList items={coming} />
+              </Box>
+            ) : (
+              <Typography color="text.secondary" sx={{ mb: 1.2 }}>
+                {brief ? "No queda ninguna por salir en el calendario de esta semana." : "Leyendo el calendario."}
+              </Typography>
+            )}
+          </CardContent>
+        </Card>
+      </Box>
+
       <Card>
         <CardContent>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between", mb: 0.6 }}>
             <Typography variant="h6">{account?.name || "Cuenta"}</Typography>
-            <Button component={Link} href="/perfil" size="small">Editar cuenta</Button>
-            <Button component={Link} href="/ordenes" size="small">Órdenes</Button>
+            <IconTip title={account ? `${typeLabel(account.type)}${account.provider ? ` · ${account.provider}` : ""}. Las operaciones llegan de NinjaTrader. Si cambias de empresa, el historial se queda en esta cuenta.` : "No hay cuenta activa."}>
+              <Info size={16} />
+            </IconTip>
+            <Box sx={{ flexGrow: 1 }} />
+            <IconTip title="Editar cuenta" component={Link} href="/perfil">
+              <Pencil size={16} />
+            </IconTip>
+            <IconTip title="Órdenes" component={Link} href="/ordenes">
+              <Receipt size={16} />
+            </IconTip>
           </Stack>
-          <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-            {account ? `${typeLabel(account.type)}${account.provider ? ` · ${account.provider}` : ""}` : "No hay cuenta activa."}
-            {" "}Las operaciones llegan de NinjaTrader. Si cambias de empresa, el historial se queda en esta cuenta.
-          </Typography>
           <Box sx={{ display: "grid", gap: 1.2, gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4, 1fr)" }, mb: 1.5 }}>
             <Mini label="Saldo" value={book?.balanceUsd ? money(book.balanceUsd) : "—"} hint={book?.netUsd ? `PnL ${money(book.netUsd)} sobre el saldo nominal` : "Escribe el saldo nominal en el perfil"} />
             <Mini label="Drawdown" value={account?.drawdownLimit ? money(account.drawdownLimit) : "Sin límite"} hint="El límite que guardaste" />
@@ -106,75 +219,18 @@ export default function HomePage() {
         <CardContent>
           <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, mb: 1 }}>
             <Typography variant="h6">Resultado por mes</Typography>
-            <Button component={Link} href="/estadisticas" size="small">Ver la muestra</Button>
+            <IconTip title="Cada barra suma el PnL que ya guardaste. Un mes vacío no es un cero del mercado.">
+              <Info size={16} />
+            </IconTip>
+            <Box sx={{ flexGrow: 1 }} />
+            <IconTip title="Ver la muestra" component={Link} href="/estadisticas">
+              <ChartColumn size={16} />
+            </IconTip>
           </Stack>
-          <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-            Cada barra suma el PnL que ya guardaste. Un mes vacío no es un cero del mercado.
-          </Typography>
           <MonthChart months={months} />
         </CardContent>
       </Card>
 
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "0.8fr 1.2fr" } }}>
-        <Card>
-          <CardContent>
-            <Typography variant="h6" sx={{ mb: 1 }}>Volatilidad</Typography>
-            <Typography sx={{ fontWeight: 700 }}>Nasdaq 100 · VXN</Typography>
-            {brief?.volatility?.reading ? (
-              <Stack spacing={0.2}>
-                <Typography sx={{ fontSize: "2.15rem", fontWeight: 800, lineHeight: 1.1, color: quoteColor(brief.volatility.reading.change) }}>
-                  {brief.volatility.reading.price}
-                </Typography>
-                {brief.volatility.reading.change ? (
-                  <Typography sx={{ fontWeight: 700, color: quoteColor(brief.volatility.reading.change) }}>
-                    {signed(brief.volatility.reading.change)} ({signed(brief.volatility.reading.changePercent)}%)
-                  </Typography>
-                ) : null}
-                {brief.volatility.reading.asOf ? (
-                  <Typography color="text.secondary">Última impresión {whenLabel(brief.volatility.reading.asOf)}</Typography>
-                ) : null}
-              </Stack>
-            ) : (
-              <Typography color="text.secondary">{brief ? brief.volatility?.error || "Sin lectura." : "Leyendo la cotización."}</Typography>
-            )}
-            <Typography color="text.secondary" sx={{ mt: 0.8, mb: 1.2 }}>{brief?.volatility?.note}</Typography>
-            <Stack spacing={0.8}>
-              <Typography component="a" href={INVESTING_URL} target="_blank" rel="noreferrer" color="primary">
-                Investing · volatilidad Nasdaq 100
-              </Typography>
-              <Typography component="a" href={FINVIZ_URL} target="_blank" rel="noreferrer" color="primary">
-                Finviz · mercado Nasdaq 100
-              </Typography>
-            </Stack>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent>
-            <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1, flexWrap: "wrap" }}>
-              <Typography variant="h6">Noticias principales</Typography>
-              <Button size="small" variant="outlined" onClick={refreshNews} disabled={newsRefreshing}>
-                {newsRefreshing ? "Actualizando" : "Actualizar"}
-              </Button>
-            </Stack>
-            {newsReply ? <Alert severity={newsReply.ok ? "success" : "warning"} sx={{ mb: 1 }}>{newsReply.text}</Alert> : null}
-            <Typography color="text.secondary" sx={{ mb: 1 }}>
-              Las tres más próximas. Alto es la marca de Forex Factory. No es una señal.
-              {brief?.news?.checkedAt ? ` Leídas a las ${timeLabel(brief.news.checkedAt)}.` : ""}
-            </Typography>
-            {brief?.news?.error ? <Typography color="text.secondary">{brief.news.error}</Typography> : null}
-            {principalNews(brief?.news?.items).length ? (
-              <Box sx={{ mb: 1.2 }}>
-                <NewsList items={principalNews(brief.news.items)} />
-              </Box>
-            ) : (
-              <Typography color="text.secondary" sx={{ mb: 1.2 }}>
-                {brief ? "Hoy no hay eventos High en el calendario de esta semana." : "Leyendo el calendario."}
-              </Typography>
-            )}
-            <Button component={Link} href="/noticias" variant="outlined">Ver todas</Button>
-          </CardContent>
-        </Card>
-      </Box>
     </Stack>
   );
 }

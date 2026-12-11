@@ -5,7 +5,6 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
-import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -13,6 +12,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { ImageOff, ImagePlus, Info, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ChoiceGrid, ChoiceTile } from "./ChoiceTiles";
 import IconTip, { Tip } from "./IconTip";
 import PlanGroup from "./PlanGroup";
 import { api, apiBlob, apiForm } from "../lib/api";
@@ -241,26 +241,29 @@ export default function AgendaPanel() {
                 fullWidth
                 helperText="Escribe lo que viste hoy. Guardar no elige una operación."
               />
-              <Typography variant="subtitle2">Temporalidades del catálogo</Typography>
-              <Stack>
+              <Typography variant="subtitle2">Temporalidades</Typography>
+              <ChoiceGrid>
                 {(agenda.catalog?.timeframes || []).map((item) => (
-                  <FormControlLabel
+                  <ChoiceTile
                     key={item.code}
-                    control={<Checkbox checked={times.includes(item.code)} onChange={() => toggleList(setTimes, item.code)} />}
-                    label={`${item.label} · ${item.code}`}
+                    title={item.code}
+                    detail={item.label}
+                    selected={times.includes(item.code)}
+                    onClick={() => toggleList(setTimes, item.code)}
                   />
                 ))}
-              </Stack>
-              <Typography variant="subtitle2">Indicadores del catálogo</Typography>
-              <Stack>
+              </ChoiceGrid>
+              <Typography variant="subtitle2">Indicadores</Typography>
+              <ChoiceGrid min={180}>
                 {(agenda.catalog?.indicators || []).map((item) => (
-                  <FormControlLabel
+                  <ChoiceTile
                     key={item.id}
-                    control={<Checkbox checked={indicators.includes(item.id)} onChange={() => toggleList(setIndicators, item.id)} />}
-                    label={item.name}
+                    title={item.name}
+                    selected={indicators.includes(item.id)}
+                    onClick={() => toggleList(setIndicators, item.id)}
                   />
                 ))}
-              </Stack>
+              </ChoiceGrid>
               {!agenda.rules.length ? (
                 <Typography color="text.secondary">Todavía no hay reglas activas. Actívalas en el plan de arriba.</Typography>
               ) : null}

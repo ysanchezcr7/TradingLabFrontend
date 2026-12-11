@@ -57,7 +57,7 @@ export default function MarketPage() {
         <Chip label={`${context?.counts?.indicatorsNotExposed ?? 0} sin exponer`} variant="outlined" />
         {data?.gaps > 0 ? <Chip color="warning" label={`${data.gaps} huecos en ${timeframe}`} /> : null}
       </Stack>
-      {!catalogReady ? <Typography color="text.secondary">Leyendo el catálogo…</Typography> : null}
+      {!catalogReady ? <Typography color="text.secondary">Leyendo las herramientas…</Typography> : null}
       {catalogReady && timeframe ? (
         <TextField select label="Temporalidad" value={timeframe} onChange={(event) => setTimeframe(event.target.value)} sx={{ maxWidth: 280 }}>
           {options.map((item) => (
@@ -65,7 +65,7 @@ export default function MarketPage() {
           ))}
         </TextField>
       ) : null}
-      {catalogReady && !timeframe ? <Typography color="text.secondary">No hay temporalidades activas. Actívalas en el catálogo.</Typography> : null}
+      {catalogReady && !timeframe ? <Typography color="text.secondary">No hay temporalidades activas. Actívalas en Herramientas.</Typography> : null}
       <ButtonLink />
       {timeframe && data?.bars?.length ? (
         <Table size="small">
@@ -108,7 +108,7 @@ export default function MarketPage() {
 function ButtonLink() {
   return (
     <Typography component={Link} href="/catalogo" color="primary">
-      Editar el catálogo
+      Editar las herramientas
     </Typography>
   );
 }

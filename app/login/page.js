@@ -1,6 +1,7 @@
 "use client";
 
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
@@ -38,11 +39,30 @@ export default function LoginPage() {
   }
 
   return (
-    <Stack sx={{ minHeight: "100dvh", alignItems: "center", justifyContent: "center", px: 2 }}>
-      <Card sx={{ width: "100%", maxWidth: 420 }}>
-        <CardContent>
-          <Typography variant="h4" component="h1" sx={{ mb: 0.6 }}>Trading Lab</Typography>
-          <Typography color="text.secondary" sx={{ mb: 2 }}>Entra con el acceso que te dio el administrador. Esto no envía órdenes.</Typography>
+    <Stack
+      sx={{
+        minHeight: "100dvh",
+        alignItems: "center",
+        justifyContent: "center",
+        px: 2,
+        py: 4,
+        background: "radial-gradient(ellipse at top, rgba(212, 168, 83, 0.16), transparent 46%)",
+      }}
+    >
+      <Card sx={{ width: "100%", maxWidth: 440, overflow: "hidden", borderRadius: 3 }}>
+        <Box
+          component="img"
+          src="/login/wall-street.jpg"
+          alt="Distrito financiero de noche"
+          sx={{ display: "block", width: "100%", height: 168, objectFit: "cover", objectPosition: "center 42%" }}
+        />
+        <CardContent sx={{ pt: 0 }}>
+          <Stack direction="row" spacing={1.5} sx={{ justifyContent: "center", mt: -5.5, mb: 1.4 }}>
+            <Portrait src="/login/toro.jpg" alt="Toro" position="center 18%" />
+            <Portrait src="/login/oso.jpg" alt="Oso" position="28% 35%" />
+          </Stack>
+          <Typography variant="h4" component="h1" sx={{ textAlign: "center", mb: 0.4 }}>Trading Lab</Typography>
+          <Typography color="text.secondary" sx={{ textAlign: "center", mb: 2 }}>Entra con el acceso que te dio el administrador.</Typography>
           {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
           <Stack component="form" spacing={1.4} onSubmit={submit}>
             <TextField label="Correo" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required fullWidth />
@@ -75,5 +95,25 @@ export default function LoginPage() {
         </CardContent>
       </Card>
     </Stack>
+  );
+}
+
+function Portrait({ src, alt, position }) {
+  return (
+    <Box
+      component="img"
+      src={src}
+      alt={alt}
+      sx={{
+        width: 92,
+        height: 92,
+        borderRadius: "50%",
+        objectFit: "cover",
+        objectPosition: position,
+        border: "3px solid",
+        borderColor: "background.paper",
+        boxShadow: "0 10px 24px rgba(0, 0, 0, 0.38)",
+      }}
+    />
   );
 }

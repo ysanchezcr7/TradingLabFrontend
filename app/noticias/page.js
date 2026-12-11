@@ -8,7 +8,9 @@ import CardContent from "@mui/material/CardContent";
 import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { Info } from "lucide-react";
 import { useEffect, useState } from "react";
+import IconTip from "../../components/IconTip";
 import NewsList from "../../components/NewsList";
 import { api } from "../../lib/api";
 import { ALERTS_KEY, timeLabel } from "../../lib/market-brief";
@@ -66,6 +68,11 @@ export default function NewsPage() {
   }
 
   const items = brief?.news?.items || [];
+  const note = [
+    brief?.news?.note || "Eventos que Forex Factory marca como High. No es una señal.",
+    "La franja roja y la etiqueta Alto son esa marca.",
+    "El aviso del navegador sale con el sitio abierto, cuando aparece un evento nuevo.",
+  ].join(" ");
 
   return (
     <Stack spacing={2}>
@@ -74,6 +81,9 @@ export default function NewsPage() {
         <CardContent>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1, flexWrap: "wrap" }}>
             <Typography variant="h4" component="h1">Noticias</Typography>
+            <IconTip title={note}>
+              <Info size={16} />
+            </IconTip>
             <Chip size="small" color={alertsOn ? "success" : "default"} label={alertsOn ? "Avisos activos" : "Avisos apagados"} />
             <Button variant="contained" onClick={() => loadNews(true, true)} disabled={refreshing}>
               {refreshing ? "Actualizando" : "Actualizar"}
@@ -85,9 +95,6 @@ export default function NewsPage() {
               Leídas a las {timeLabel(brief.news.checkedAt)}. Con la página abierta se vuelven a pedir cada 2 minutos.
             </Typography>
           ) : null}
-          <Typography color="text.secondary" sx={{ mb: 1.2 }}>
-            {brief?.news?.note || "Eventos que Forex Factory marca como High. No es una señal."} La franja roja y la etiqueta Alto son esa marca. El aviso del navegador sale con el sitio abierto, cuando aparece un evento nuevo.
-          </Typography>
           {brief?.news?.error ? <Typography color="text.secondary" sx={{ mb: 1 }}>{brief.news.error}</Typography> : null}
           {items.length ? (
             <Box sx={{ mb: 1.4 }}>

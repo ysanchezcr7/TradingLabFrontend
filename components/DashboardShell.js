@@ -14,7 +14,7 @@ import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import Alert from "@mui/material/Alert";
-import { Cable, ChartColumn, LayoutDashboard, Library, LineChart, LogOut, Menu, Moon, Newspaper, NotebookPen, Receipt, Sun, UserRound, Users } from "lucide-react";
+import { Cable, ChartCandlestick, ChartColumn, LayoutDashboard, LineChart, LogOut, Menu, Moon, Newspaper, NotebookPen, Receipt, Settings, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -28,7 +28,7 @@ const DRAWER_WIDTH = 292;
 function menuGroups(session) {
   return navGroups.map((group) =>
     group.id === "cuenta" && session?.role === "ADMIN"
-      ? { ...group, items: [...group.items, { label: "Usuarios", href: "/usuarios" }] }
+      ? { ...group, items: [...group.items, { label: "Administración", href: "/usuarios" }] }
       : group,
   );
 }
@@ -37,13 +37,13 @@ const ICONS = {
   "/": LayoutDashboard,
   "/noticias": Newspaper,
   "/perfil": UserRound,
-  "/catalogo": Library,
+  "/catalogo": ChartCandlestick,
   "/mercado": LineChart,
   "/conexion": Cable,
   "/bitacora": NotebookPen,
   "/ordenes": Receipt,
   "/estadisticas": ChartColumn,
-  "/usuarios": Users,
+  "/usuarios": Settings,
 };
 
 export default function DashboardShell({ children }) {
@@ -77,6 +77,12 @@ export default function DashboardShell({ children }) {
       window.clearInterval(timer);
     };
   }, [onLogin]);
+
+  useEffect(() => {
+    if (pathname === "/usuarios" && session && session.role !== "ADMIN") {
+      router.replace("/");
+    }
+  }, [pathname, router, session]);
 
   useEffect(() => {
     if (pathname === "/login") return undefined;
@@ -242,7 +248,7 @@ export default function DashboardShell({ children }) {
                 Dashboard
               </Typography>
               <Typography sx={{ fontWeight: 700, lineHeight: 1.2 }}>
-                {pathname === "/usuarios" ? "Usuarios" : siteConfig.nav.find((item) => item.href === pathname)?.label || "Trading Lab"}
+                {pathname === "/usuarios" && session?.role === "ADMIN" ? "Administración" : siteConfig.nav.find((item) => item.href === pathname)?.label || "Trading Lab"}
               </Typography>
             </Box>
             <IconButton onClick={toggleColorMode} aria-label="Cambiar tema" sx={{ color: "text.secondary" }}>

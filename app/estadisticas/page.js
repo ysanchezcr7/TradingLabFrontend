@@ -42,8 +42,8 @@ export default function StatsPage() {
       </Card>
       <Card>
         <CardContent>
-          <Typography variant="h6" sx={{ mb: 0.6 }}>Catálogo</Typography>
-          <Typography color="text.secondary" sx={{ mb: 1 }}>{coverage?.note || "Leyendo el catálogo."}</Typography>
+          <Typography variant="h6" sx={{ mb: 0.6 }}>Herramientas</Typography>
+          <Typography color="text.secondary" sx={{ mb: 1 }}>{coverage?.note || "Leyendo las herramientas."}</Typography>
           <Stack spacing={0.4}>
             {(coverage?.timeframes || []).map((item) => (
               <Typography key={item.code}>{item.label} · {item.code}: {item.bars} {item.bars === 1 ? "vela guardada" : "velas guardadas"}</Typography>
@@ -55,7 +55,7 @@ export default function StatsPage() {
             ))}
           </Stack>
           <Typography component={Link} href="/catalogo" color="primary" sx={{ display: "inline-block", mt: 1 }}>
-            Editar el catálogo
+            Editar las herramientas
           </Typography>
         </CardContent>
       </Card>
